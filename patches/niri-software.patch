@@ -1,0 +1,11 @@
+--- a/src/backend/tty.rs
++++ b/src/backend/tty.rs
+@@ -785,7 +785,7 @@
+             // problems (segfault on importing dmabufs from other renderers) and need to be
+             // excluded from some places like DRM leasing.
+             ensure!(
+-                !egl_device.is_software(),
++                !egl_device.is_software() || (node == self.primary_render_node && std::env::var("T515_TRY_SOFTWARE").as_deref() == Ok("1")),
+                 "software EGL renderers are skipped"
+             );
+ 

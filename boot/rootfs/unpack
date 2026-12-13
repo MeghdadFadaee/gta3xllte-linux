@@ -1,0 +1,23 @@
+#!/bin/bash
+# Extract a verified, trusted private release into a new directory only.
+set -euo pipefail
+archive=${1:?rootfs.tar.gz}
+hash=${2:?expected SHA-256}
+dest=${3:?new root directory}
+bash "$(dirname "$0")/verify" "$archive" "$hash"
+mkdir -m 755 -- "$dest"
+tar --numeric-owner --same-owner --acls --xattrs -xzpf "$archive" -C "$dest"
+cd "$dest"
+test -f .t515-ready
+test -x usr/lib/systemd/systemd
+test -x usr/local/bin/niri
+test -u usr/bin/sudo.ws
+test -s etc/sm-t515-wifi.conf
+test -s home/tablet/.ssh/authorized_keys
+test "$(stat -c %u home/tablet)" = 1000
+install -d -m700 -o1000 -g1000 home/tablet/.ssh
+chown 1000:1000 home/tablet/.ssh/authorized_keys
+chmod 600 home/tablet/.ssh/authorized_keys etc/sm-t515-wifi.conf
+for d in dev proc sys run tmp; do test -d "$d"; done
+test -L etc/systemd/system/multi-user.target.wants/ssh.service
+test -L etc/systemd/system/multi-user.target.wants/sm-t515-wifi.service

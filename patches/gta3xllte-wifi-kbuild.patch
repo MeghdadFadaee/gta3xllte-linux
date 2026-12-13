@@ -1,0 +1,49 @@
+--- a/drivers/soc/samsung/Kconfig
++++ b/drivers/soc/samsung/Kconfig
+@@ -76,3 +76,15 @@
+ 	bool "Exynos SoC Regulator Coupler" if COMPILE_TEST
+ 	depends on ARCH_EXYNOS || COMPILE_TEST
+ endif
++config EXYNOS_SCSC_WIFIBT
++	tristate "Exynos7885 WiFi/BT resource bring-up"
++	depends on ARCH_EXYNOS || COMPILE_TEST
++	depends on OF && HAS_IOMEM && m
++	select CRC32
++	select FW_LOADER
++	select MFD_SYSCON
++	help
++	  Resource-only driver for manual WiFi/BT development. This does not
++	  boot firmware or provide networking. Load with enable=1 to bind.
++	  It intentionally has no module aliases and cannot be built in.
++
+--- a/drivers/soc/samsung/Makefile
++++ b/drivers/soc/samsung/Makefile
+@@ -14,3 +14,6 @@
+ obj-$(CONFIG_EXYNOS_REGULATOR_COUPLER) += exynos-regulator-coupler.o
+ 
+ obj-$(CONFIG_SAMSUNG_PM_CHECK)	+= s3c-pm-check.o
++obj-$(CONFIG_EXYNOS_SCSC_WIFIBT)	+= exynos-scsc-wifibt.o
++exynos-scsc-wifibt-y		+= exynos-scsc-wifibt-main.o exynos-scsc-mif-intr.o \
++				   exynos-scsc-shared-rail.o
+--- a/drivers/mailbox/Kconfig
++++ b/drivers/mailbox/Kconfig
+@@ -409,4 +409,12 @@
+ 	  Axiado SoCs.
+ 	  If unsure, say N.
+ 
++config EXYNOS7885_ACPM_MBOX
++	tristate "Exynos7885 ACPM mailbox (explicit load)"
++	depends on ARCH_EXYNOS && OF
++	help
++	  Doorbell mailbox for the Exynos7885 ACPM firmware. Build as a module
++	  to leave the boot path untouched until ACPM support is requested.
++
++
+ endif
+--- a/drivers/mailbox/Makefile
++++ b/drivers/mailbox/Makefile
+@@ -86,3 +86,4 @@
+ obj-$(CONFIG_RISCV_SBI_MPXY_MBOX)	+= riscv-sbi-mpxy-mbox.o
+ 
+ obj-$(CONFIG_AXIADO_MAILBOX)	+= axiado-mailbox.o
++obj-$(CONFIG_EXYNOS7885_ACPM_MBOX) += exynos7885-acpm-mbox.o

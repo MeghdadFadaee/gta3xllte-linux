@@ -1,0 +1,32 @@
+#!/bin/bash
+# Only the chroot child mounts host filesystems. Its mount namespace exits before archiving.
+set -euo pipefail
+umask 022
+cd "$(dirname "$0")"/../..
+project=$PWD
+device=$project/.local/device
+cd .build/work
+files=release/bundle/root-files
+cp -a "$files/lib/." root/usr/lib/
+cp -a "$files/usr/local/." root/usr/local/
+cp -a "$files/etc/modprobe.d/." root/etc/modprobe.d/
+install -m644 "$project"/boot/systemd/*.service root/etc/systemd/system/
+install -m644 "$project"/boot/systemd/10-wlan.network root/etc/systemd/network/
+install -Dm644 "$project"/boot/niri/config.kdl root/etc/niri/config.kdl
+install -Dm755 niri/target/aarch64-unknown-linux-gnu/release/niri root/usr/local/bin/niri
+install -m755 "$project"/boot/rootfs/setup root/tmp/setup
+install -m600 "$device/wifi.conf" root/etc/sm-t515-wifi.conf
+install -m600 "$device/authorized_keys" root/tmp/authorized_keys
+unshare -m bash "$project"/boot/rootfs/root.sh '/tmp/setup; niri --version; niri validate -c /etc/niri/config.kdl; getconf GNU_LIBC_VERSION; apt-get clean'
+unlink root/usr/sbin/policy-rc.d
+unlink root/tmp/setup
+touch root/.t515-ready
+umask 077
+cp root/var/lib/t515-packages release/packages.tsv
+cp root/etc/ssh/ssh_host_ed25519_key.pub release/host.pub
+awk '{print "tablet-usb",$1,$2}' release/host.pub >release/hosts
+tar --numeric-owner --xattrs --acls --one-file-system \
+    --exclude='./tmp/*' --exclude='./run/*' --exclude='./dev/*' --exclude='./proc/*' \
+    --exclude='./sys/*' --exclude='./var/lib/apt/lists/*' --exclude='./var/cache/apt/*' \
+    -C root -cf - . | gzip -1 >release/rootfs.tar.gz
+(cd release && sha256sum rootfs.tar.gz packages.tsv host.pub hosts >> SHA256SUMS && sha256sum -c SHA256SUMS)

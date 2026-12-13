@@ -1,0 +1,13 @@
+[Unit]
+Description=SM-T515 Wi-Fi radio and supplicant
+After=systemd-udev-trigger.service systemd-modules-load.service
+ConditionPathExists=/etc/sm-t515-wifi.conf
+
+[Service]
+Type=exec
+ExecStartPre=/usr/local/sbin/wifi-active --installed-system
+ExecStart=/usr/sbin/wpa_supplicant -i wlan0 -D nl80211 -c /etc/sm-t515-wifi.conf
+ExecStopPost=/usr/local/sbin/wifi-stop
+
+[Install]
+WantedBy=multi-user.target

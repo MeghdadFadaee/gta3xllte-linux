@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+cat /etc/os-release | grep PRETTY_NAME
+uname -r
+head -3 /proc/meminfo
+head -1 /proc/stat
+sleep 10
+head -1 /proc/stat
+ls -d /proc/[0-9]* | wc -l
+systemctl list-units --type=service --state=running --no-legend --no-pager | wc -l
+systemd-analyze time || true
+df -k /
+ls /dev/dri
+cat /sys/class/drm/card0-*/modes
+readlink /sys/class/drm/card0/device/driver

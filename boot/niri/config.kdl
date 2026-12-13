@@ -1,0 +1,26 @@
+input {
+    keyboard {
+        xkb {
+            layout "us,ir"
+            options "grp:alt_shift_toggle"
+        }
+    }
+}
+output "Unknown-1" {
+    scale 2
+}
+layout {
+    gaps 6
+    default-column-width { proportion 1.0; }
+}
+animations { off; }
+hotkey-overlay { skip-at-startup; }
+spawn-at-startup "foot"
+spawn-at-startup "wvkbd-mobintl" "-l" "full,persian,special"
+binds {
+    Mod+Return { spawn "foot"; }
+    Mod+Space { switch-layout "next"; }
+    Mod+O { toggle-overview; }
+    Mod+Q { close-window; }
+    Mod+Shift+E { quit; }
+}

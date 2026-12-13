@@ -1,0 +1,19 @@
+#!/bin/bash
+# Called from the project root. Keep cross headers and the static init tools outside the target.
+set -euo pipefail
+cd "$(dirname "$0")"/../..
+bash boot/verify-inputs
+src=$PWD/boot
+cd .build/work
+runtime=$(xargs <"$src/rootfs/runtime.packages")
+headers=$(xargs <"$src/niri/build.packages")
+podman unshare unshare -m bash "$src/rootfs/root.sh" "
+    apt-get -o Acquire::Languages=none -o APT::Update::Error-Mode=any update
+    install -d -o _apt /tmp/devpkgs
+    cd /tmp/devpkgs
+    apt-get download busybox-static $headers
+    cd /
+    apt-get -y --no-install-recommends install $runtime
+    dpkg --configure -a
+    apt-get check
+"

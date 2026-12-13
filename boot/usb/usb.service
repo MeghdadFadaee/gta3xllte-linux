@@ -1,0 +1,12 @@
+[Unit]
+Description=SM-T515 USB diagnostics via key-only SSH
+After=sys-kernel-config.mount systemd-user-sessions.service
+Wants=sys-kernel-config.mount
+
+[Service]
+Type=simple
+RuntimeDirectory=sshd
+RuntimeDirectoryPreserve=yes
+ExecStart=/bin/bash /run/t515/usb
+Restart=on-failure
+RestartSec=4

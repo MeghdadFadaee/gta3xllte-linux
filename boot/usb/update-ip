@@ -1,0 +1,16 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"/../..
+umask 077
+if [[ $# = 0 ]]; then
+    bash boot/usb/usb-ssh 'ip -4 -o addr show dev wlan0' >.local/device/address.local
+    set -- .local/device/address.local
+fi
+python3 - "$1" <<'PY'
+import ipaddress,sys,pathlib
+line=pathlib.Path(sys.argv[1]).read_text().splitlines()[0].split()
+assert line[1:3]==['wlan0','inet']
+addr=ipaddress.IPv4Interface(line[3]).ip
+assert addr.is_private and not addr.is_loopback
+pathlib.Path(".local/device/ip.local").write_text(str(addr)+"\n")
+PY

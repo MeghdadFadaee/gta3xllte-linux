@@ -1,0 +1,62 @@
+#!/bin/bash
+# Offline only, from an independent ARM64 maintenance root with GNU tar and e2fsprogs.
+# Require owner approval of this archive, hash, PIT and write scope before invocation.
+set -euo pipefail
+cd "$(dirname "$0")"/..
+archive=${1:?absolute path to verified rootfs.tar.gz outside eMMC}
+hash=${2:?approved SHA-256}
+mode=${3:?INSTALL-EMPTY or ERASE-SM-T515-USERDATA}
+disk=/dev/mmcblk0
+partition=${disk}p33
+sys=/sys/class/block/mmcblk0p33
+uuid=${T515_ROOT_UUID:?}
+part_uuid=${T515_USERDATA_PARTUUID:?}
+[[ $archive = /* && $hash =~ ^[[:xdigit:]]{64}$ ]]
+for id in "$uuid" "$part_uuid"; do
+    [[ $id =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
+done
+test -b "$partition"
+test -f "$archive"
+test "$(uname -m)" = aarch64
+test "$(cat "$sys/start")" = 8488960
+test "$(cat "$sys/size")" = 52568064
+grep -Fxq 'PARTNAME=userdata' "$sys/uevent"
+grep -Fxq "PARTUUID=$part_uuid" "$sys/uevent"
+test "$(blockdev --getro "$disk")" = 1
+test "$(blockdev --getro "$partition")" = 1
+mounts=$(lsblk -nr -o MOUNTPOINTS "$disk")
+[[ $mounts != *[![:space:]]* ]]
+case "$mode" in
+    INSTALL-EMPTY)
+        test "$(blkid -p -s TYPE -o value "$partition")" = ext4
+        test "$(blkid -p -s UUID -o value "$partition")" = "$uuid" ;;
+    ERASE-SM-T515-USERDATA) ;;
+    *) exit 2 ;;
+esac
+bash boot/rootfs/verify "$archive" "$hash"
+target=$(mktemp -d)
+cleanup() {
+    if mountpoint -q "$target"; then umount "$target" || echo 'Unmount failed' >&2; fi
+    blockdev --setro "$partition" || echo 'Check USERDATA protection' >&2
+    blockdev --setro "$disk" || echo 'Check eMMC protection' >&2
+    rmdir "$target"
+}
+trap cleanup EXIT
+blockdev --setrw "$disk"
+blockdev --setrw "$partition"
+for other in "${disk}"p*; do
+    [ "$other" = "$partition" ] || test "$(blockdev --getro "$other")" = 1
+done
+test "$(blockdev --getro "$partition")" = 0
+if [[ $mode == ERASE-SM-T515-USERDATA ]]; then
+    # Reserve the final 20 KiB per the stock recovery fstab.
+    mkfs.ext4 -F -b 4096 -E nodiscard -L sm-t515-root -U "$uuid" -m 1 "$partition" 6571003
+fi
+mount -t ext4 -o noatime "$partition" "$target"
+test ! -e "$target/ubuntu-lab" && test ! -L "$target/ubuntu-lab" || exit 1
+bash boot/rootfs/unpack "$archive" "$hash" "$target/.ubuntu-incoming"
+mv -T "$target/.ubuntu-incoming" "$target/ubuntu-lab"
+sync
+umount "$target"
+e2fsck -fn "$partition"
+echo 'USERDATA installed and checked offline'

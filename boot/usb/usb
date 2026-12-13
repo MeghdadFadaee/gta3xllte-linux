@@ -1,0 +1,40 @@
+#!/bin/bash
+set -eu
+g=/sys/kernel/config/usb_gadget/t515
+if ! test -s /run/t515/usb-bound; then
+    set -- /sys/class/udc/*
+    test -e "$1"
+    mkdir -p "$g"
+    cd "$g"
+    echo 0x1d6b >idVendor
+    echo 0x0104 >idProduct
+    mkdir -p strings/0x409 configs/c.1/strings/0x409 functions/acm.usb0
+    echo T515LAB >strings/0x409/serialnumber
+    echo T515-USB >strings/0x409/product
+    echo ACM >configs/c.1/strings/0x409/configuration
+    test -L configs/c.1/acm.usb0 || ln -s functions/acm.usb0 configs/c.1/
+    echo "${1##*/}" >UDC
+    echo bound >/run/t515/usb-bound
+fi
+cd /
+/usr/sbin/sshd -D -e -f /dev/null -p 2222 -o ListenAddress=127.0.0.1 -o PidFile=/run/t515/sshd.pid -o AuthorizedKeysFile=/run/t515/id.pub -o AuthenticationMethods=publickey -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PermitRootLogin=no -o AllowUsers=tablet -o UsePAM=yes -o DisableForwarding=yes &
+server=$!
+while kill -0 "$server" 2>/dev/null; do
+    if ! stty -F /dev/ttyGS0 raw -echo -ixon -ixoff 115200; then sleep 1; continue; fi
+    if ! exec 3<>/dev/ttyGS0; then sleep 1; continue; fi
+    if IFS= read -r -t 10 greeting <&3 && [[ $greeting == T515-SSH ]]; then
+        if exec 4<>/dev/tcp/127.0.0.1/2222; then
+            cat <&3 >&4 &
+            up=$!
+            cat <&4 >&3 &
+            down=$!
+            wait -n "$up" "$down" || :
+            kill "$up" "$down" 2>/dev/null || :
+            wait "$up" "$down" 2>/dev/null || :
+            exec 4>&-
+        fi
+    fi
+    exec 3>&-
+    sleep 0.2
+done
+exit 1

@@ -1,0 +1,35 @@
+#!/bin/bash
+set -eu
+getent passwd tablet >/dev/null || useradd -m -s /bin/bash -G video,input tablet
+install -d -m700 -o tablet -g tablet /home/tablet/.ssh
+install -o tablet -g tablet -m600 /tmp/authorized_keys /home/tablet/.ssh/authorized_keys
+printf 'tablet ALL=(ALL) NOPASSWD: ALL\n' >/etc/sudoers.d/tablet-lab
+chmod 440 /etc/sudoers.d/tablet-lab
+visudo -c
+cat >/etc/ssh/sshd_config.d/00-lab.conf <<'SSH'
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthenticationMethods publickey
+AllowUsers tablet
+SSH
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+mkdir -p /run/sshd
+ssh-keygen -A
+sshd -t
+echo t515-lab >/etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 t515-lab\n::1 localhost\n' >/etc/hosts
+echo 'tmpfs /tmp tmpfs mode=1777,nosuid,nodev 0 0' >/etc/fstab
+ln -sfn ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+systemctl disable ssh.socket
+systemctl enable systemd-networkd systemd-resolved systemd-timesyncd sm-t515-wifi ssh.service
+systemctl disable systemd-networkd-wait-online wpa_supplicant
+systemctl set-default multi-user.target
+mkdir -p /var/lib/systemd/timesync /var/log/journal
+touch /var/lib/systemd/timesync/clock
+mkdir -p /etc/systemd/journald.conf.d
+printf '[Journal]\nSystemMaxUse=24M\n' >/etc/systemd/journald.conf.d/lab.conf
+test -z "$(dpkg --audit)"
+dpkg-query -W >/var/lib/t515-packages
+/usr/lib/systemd/systemd --version
+apt-get check

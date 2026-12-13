@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+
+dev=/sys/bus/platform/devices/120c0000.wifibt
+
+if [ -e /sys/class/net/wlan0 ]; then
+    if [ -S /run/wpa_supplicant/wlan0 ]; then
+        wpa_cli -i wlan0 terminate
+    fi
+    ip link set wlan0 down
+fi
+
+[ "$(cat "$dev/state")" = inert ]
+pmu=$(cat "$dev/pmu_state")
+power=$(printf '%s\n' "$pmu" | awk '$1 == "0140:" {print $2}')
+start=$(printf '%s\n' "$pmu" | awk '$1 == "0144:" {print $2}')
+status=$(printf '%s\n' "$pmu" | awk '$1 == "0148:" {print $2}')
+[ -n "$power" ] && [ -n "$start" ] && [ -n "$status" ] || exit 1
+if [ "$((0x$power & 0x2))" -ne 0 ] || [ "$((0x$start & 0x8))" -ne 0 ] ||
+   [ "$status" != 00000000 ]; then
+    printf '1\n' > "$dev/quiesce_stale"
+fi
+cat "$dev/pmu_state"

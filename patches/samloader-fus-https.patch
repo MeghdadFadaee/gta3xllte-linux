@@ -1,0 +1,16 @@
+diff --git a/fus/src/fusclient.rs b/fus/src/fusclient.rs
+--- a/fus/src/fusclient.rs
++++ b/fus/src/fusclient.rs
+@@ -52,6 +52,7 @@
+     pub fn new() -> reqwest::Result<Self> {
+         let client = Client::builder()
++            .https_only(true)
+             .cookie_store(true)
+             // For the blocking client, `timeout` is applied per I/O operation with
+             // a fresh deadline each call (see its `Read` impl) — so it flags a
+             // stalled transfer (no data for 30s) without capping total download
+@@ -240,3 +241,3 @@
+         let url = format!(
+-            "http://cloud-neofussvr.samsungmobile.com/NF_SmartDownloadBinaryForMass.do?file={}{}",
++            "https://cloud-neofussvr.samsungmobile.com/NF_SmartDownloadBinaryForMass.do?file={}{}",
+             self.info.path, self.info.filename

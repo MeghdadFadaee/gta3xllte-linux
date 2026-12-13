@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/ {
+	wifibt@120c0000 {
+		compatible = "samsung,exynos7885-wifibt";
+		reg = <0x0 0x120c0000 0x180>, <0x0 0x120e0000 0x180>,
+		      <0x0 0x12080000 0x180>;
+		reg-names = "r4", "m4", "cp";
+		interrupts = <GIC_SPI 57 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 21 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 286 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "mbox", "alive", "watchdog";
+		samsung,pmu-syscon = <&pmu_system_controller>;
+		memory-region = <&wifibt_memory>;
+	};
+
+	reserved-memory {
+		wifibt_memory: memory@e9000000 {
+			reg = <0x0 0xe9000000 0x400000>;
+			no-map;
+		};
+	};
+
+	apm_sram: sram@2052000 {
+		compatible = "mmio-sram";
+		reg = <0x0 0x02052000 0x1b000>;
+	};
+
+	ap2apm_mailbox: mailbox@11c40000 {
+		compatible = "samsung,exynos7885-acpm-mbox";
+		reg = <0x0 0x11c40000 0x1000>;
+		#mbox-cells = <0>;
+	};
+
+	firmware {
+		power-management {
+			compatible = "samsung,exynos7885-acpm-ipc";
+			mboxes = <&ap2apm_mailbox>;
+			shmem = <&apm_sram>;
+		};
+	};
+};

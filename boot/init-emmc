@@ -1,0 +1,68 @@
+#!/bin/sh
+
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+
+report() {
+    printf '  %s\n' "$1"
+    kmsg=/dev/kmsg
+    [ -c "$kmsg" ] || kmsg=/mnt/dev/kmsg
+    if [ -c "$kmsg" ]; then
+        printf '<6>sm-t515-init: %s\n' "$1" 2>/dev/null > "$kmsg" || :
+    fi
+}
+
+failed() {
+    report "[FAIL] $1. Use Download Mode for recovery."
+    while :; do sleep 60; done
+}
+
+printf '\nSM-T515 - Ubuntu Minimal\n'
+mount -t devtmpfs devtmpfs /dev || failed devtmpfs
+mount -t proc proc /proc || failed proc
+mount -t sysfs sysfs /sys || failed sysfs
+report '[ OK ] Early filesystems'
+
+partition=/dev/mmcblk0p33
+system=/sys/class/block/mmcblk0p33
+attempt=0
+while [ ! -b "$partition" ] && [ "$attempt" -lt 12 ]; do
+    sleep 1
+    attempt=$((attempt + 1))
+done
+
+[ -b "$partition" ] || failed 'USERDATA missing'
+[ "$(cat "$system/start")" = 8488960 ] || failed 'partition start'
+[ "$(cat "$system/size")" = 52568064 ] || failed 'partition size'
+part_uuid=$(cat /etc/tablet-root-partuuid) || failed 'partition identity configuration'
+grep -Fxq "PARTUUID=$part_uuid" "$system/uevent" ||
+    failed PARTUUID
+root_uuid=$(cat /etc/tablet-root-uuid) || failed 'root UUID configuration'
+[ "$(blkid -p -s TYPE -o value "$partition")" = ext4 ] || failed 'filesystem type'
+[ "$(blkid -p -s UUID -o value "$partition")" = "$root_uuid" ] || failed 'filesystem UUID'
+report '[ OK ] USERDATA identity and partition geometry'
+
+mount -t ext4 -o rw,noatime "$partition" /mnt || failed 'mount root'
+test -f /mnt/ubuntu-lab/.t515-ready || failed "Ubuntu incomplete"
+test -x /mnt/ubuntu-lab/usr/lib/systemd/systemd || failed systemd
+mkdir /ubuntu || failed mkdir
+mount -o bind /mnt/ubuntu-lab /ubuntu || failed bind
+umount /mnt || failed "detach parent"
+mount -o move /ubuntu /mnt || failed "Ubuntu root"
+report '[ OK ] eMMC root mounted'
+mount -t tmpfs -o mode=755,nosuid,nodev tmpfs /mnt/run || failed 'runtime filesystem'
+units=/mnt/run/systemd/system
+wants=$units/multi-user.target.wants
+mkdir -p "$wants" "$units/niri-lab.service.d" || failed 'runtime units'
+cp -R /t515 /mnt/run/ || failed 'diagnostic files'
+cp /t515/usb.service "$units/t515-usb.service" || failed 'USB unit'
+cp /t515/allow-software.conf "$units/niri-lab.service.d/" || failed 'renderer settings'
+ln -s ../t515-usb.service "$wants/t515-usb.service" || failed 'USB enable'
+ln -s /etc/systemd/system/niri-lab.service "$wants/niri-lab.service" || failed 'Niri enable'
+ln -s /dev/null "$units/getty@tty1.service" || failed 'reserve tty1'
+report '[ OK ] Requested Niri and USB diagnostics'
+for directory in dev proc sys; do
+    mount -o move "/$directory" "/mnt/$directory" || failed "$directory move"
+done
+
+report 'Starting systemd'
+exec switch_root /mnt /usr/lib/systemd/systemd

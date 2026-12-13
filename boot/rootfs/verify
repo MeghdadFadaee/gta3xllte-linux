@@ -1,0 +1,13 @@
+#!/bin/bash
+# Check the approved digest and the minimum contents before making a target writable.
+set -euo pipefail
+archive=${1:?rootfs.tar.gz}
+hash=${2:?approved SHA-256}
+[[ $hash =~ ^[0-9a-f]{64}$ ]]
+printf '%s  %s\n' "$hash" "$archive" | sha256sum -c -
+members=$(tar -tzf "$archive" | sed 's|^\./||')
+for path in .t515-ready usr/lib/systemd/systemd usr/local/bin/niri etc/niri/config.kdl \
+    etc/sm-t515-wifi.conf home/tablet/.ssh/authorized_keys usr/bin/sudo.ws \
+    etc/ssh/ssh_host_ed25519_key etc/systemd/system/niri-lab.service; do
+    grep -Fxq "$path" <<<"$members" || { echo "Missing $path" >&2; exit 1; }
+done

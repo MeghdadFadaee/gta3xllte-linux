@@ -1,0 +1,31 @@
+#!/bin/bash
+# Host only. Never installs to a block device.
+set -euo pipefail
+cd "$(dirname "$0")"/..
+umask 022
+set -a
+source .env.local
+set +a
+work=$PWD/.build/work
+mkdir -p "$work"
+chmod 700 "$work"
+if [[ ${1:-all} =~ ^(all|package|finish)$ ]]; then
+    for file in .local/device/{authorized_keys,wifi.conf,id.pub}; do
+        test -s "$file" || { echo "Missing $file" >&2; exit 1; }
+    done
+    : "${T515_ROOT_UUID:?}" "${T515_USERDATA_PARTUUID:?}" "${T515_BOOT_BOARD:?}"
+fi
+case ${1:-all} in
+    kernel) bash boot/build-kernel.sh "$work/kernel" ;;
+    prepare) bash boot/rootfs/prepare ;;
+    niri) bash boot/niri/build ;;
+    package)
+        bash boot/package.sh "$work/kernel" "$work/release" \
+            "$PWD/.build/wifi/stock/vendor.img" "$PWD/.recovery/firmware/images/boot.img" ;;
+    finish) podman unshare bash boot/rootfs/finish ;;
+    all)
+        for step in kernel prepare niri package finish; do
+            bash boot/build "$step"
+        done ;;
+    *) echo 'Usage: bash boot/build [kernel|prepare|niri|package|finish|all]' >&2; exit 2 ;;
+esac

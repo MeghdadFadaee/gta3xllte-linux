@@ -1,0 +1,24 @@
+#!/bin/sh
+
+attempt=0
+while [ ! -b /dev/mmcblk0p33 ] && [ "$attempt" -lt 12 ]; do
+    sleep 1
+    attempt=$((attempt + 1))
+done
+
+if [ ! -b /dev/mmcblk0p33 ]; then
+    printf 'SM-T515 EMMC PROBE: USERDATA not found\n'
+    dmesg | grep -Ei 'mmc|mshc' | tail -15
+    exit 1
+fi
+
+for disk in /dev/mmcblk0 /dev/mmcblk0p*; do
+    if ! blockdev --setro "$disk" || [ "$(blockdev --getro "$disk")" != 1 ]; then
+        printf 'SM-T515 EMMC PROBE: read-only check failed on %s\n' "$disk"
+        exit 1
+    fi
+done
+
+start=$(cat /sys/class/block/mmcblk0p33/start)
+sectors=$(cat /sys/class/block/mmcblk0p33/size)
+printf 'SM-T515 EMMC PROBE: p33 start=%s sectors=%s read-only\n' "$start" "$sectors"

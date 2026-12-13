@@ -1,0 +1,29 @@
+diff --git i/drivers/input/touchscreen/Kconfig w/drivers/input/touchscreen/Kconfig
+index 9b9ae8ac3..703cf38a8 100644
+--- i/drivers/input/touchscreen/Kconfig
++++ w/drivers/input/touchscreen/Kconfig
+@@ -1240,6 +1240,12 @@ config TOUCHSCREEN_ST1232
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called st1232_ts.
+ 
++config TOUCHSCREEN_FTS1BA90A
++	tristate "STMicroelectronics FTS1BA90A touchscreen"
++	depends on I2C && DRM_PANEL && POWER_SUPPLY
++	help
++	  Say Y for the FTS1BA90A touchscreen used by the Galaxy Tab A.
++
+ config TOUCHSCREEN_STMFTS
+ 	tristate "STMicroelectronics STMFTS touchscreen"
+ 	depends on I2C
+diff --git i/drivers/input/touchscreen/Makefile w/drivers/input/touchscreen/Makefile
+index bfd9de833..5763b773e 100644
+--- i/drivers/input/touchscreen/Makefile
++++ w/drivers/input/touchscreen/Makefile
+@@ -81,6 +81,7 @@ obj-$(CONFIG_TOUCHSCREEN_S6SY761)	+= s6sy761.o
+ obj-$(CONFIG_TOUCHSCREEN_SILEAD)	+= silead.o
+ obj-$(CONFIG_TOUCHSCREEN_SIS_I2C)	+= sis_i2c.o
+ obj-$(CONFIG_TOUCHSCREEN_ST1232)	+= st1232.o
++obj-$(CONFIG_TOUCHSCREEN_FTS1BA90A)	+= fts1ba90a.o
+ obj-$(CONFIG_TOUCHSCREEN_STMFTS)	+= stmfts.o
+ obj-$(CONFIG_TOUCHSCREEN_STMPE)		+= stmpe-ts.o
+ obj-$(CONFIG_TOUCHSCREEN_SUN4I)		+= sun4i-ts.o

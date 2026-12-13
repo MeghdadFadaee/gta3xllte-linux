@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1
+export NIRI_SOCKET=$(ls /run/user/1000/niri*.sock|head -1)
+niri msg windows|grep 'App ID'
+for i in 1 2 3; do
+ start=$(date +%s%N)
+ niri msg action spawn -- foot -a t515-bench sh -c 'sleep 2'
+ j=0
+ until niri msg windows|grep -q 'App ID: "t515-bench"'; do
+    j=$((j+1))
+    [ "$j" -lt 100 ] || exit 1
+    sleep .02
+ done
+ echo $((($(date +%s%N)-start)/1000000))ms
+ sleep 3
+done
+niri msg windows |grep 'App ID'
+systemctl --failed --no-legend
+sudo -n journalctl -b _COMM=niri -o cat |grep lagging|tail -4
+sudo -n du -skx /
+sudo -n du -sk /var/lib/apt/lists
+ps -u tablet -o comm |sort|uniq -c|head -32

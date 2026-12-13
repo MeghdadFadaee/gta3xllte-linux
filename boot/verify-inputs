@@ -1,0 +1,7 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"/../.build/inputs
+sha256sum -c ../../boot/inputs.sha256
+gpgv --keyring "$PWD/cd.gpg" --status-fd 1 sums.gpg sums |
+    grep -F '[GNUPG:] VALIDSIG 843938DF228D22F7B3742BC0D94AA3F0EFE21092 '
+grep -F ' *ubuntu-base-26.04.1-base-arm64.tar.gz' sums | sha256sum -c -

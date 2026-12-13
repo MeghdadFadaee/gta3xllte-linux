@@ -1,0 +1,87 @@
+# Ubuntu Minimal and Niri on Samsung SM-T515
+
+Native ARM64 Linux on the Galaxy Tab A 10.1 LTE (2019), board `gta3xllte`. The tablet boots from internal eMMC through uniLoader and a board-specific Linux kernel. Ubuntu Base 26.04.1 LTS supplies glibc, APT and systemd. Niri runs a portrait Wayland session with Foot and a touch keyboard.
+
+**Development hardware only.** One unit booted and rebooted into the session with internal Wi-Fi, SSH and APT working. Rendering uses Mesa llvmpipe on simpledrm. No GPU acceleration has been demonstrated. Anyone with physical access to the automatic session can use passwordless sudo. Keep BOOT, RootFS and all installation inputs private. The consolidated build has a new early userspace and awaits a separate device test.
+
+- Read the [architecture](PROJECT_OVERVIEW.md), [goals](PROJECT_GOALS.md), [status](PROJECT_STATUS.md), [roadmap and stage reports](docs/roadmap.md) and [development rules](AGENTS.md).
+- See the [English study](docs/RESEARCH.md) for experiments, measured results, negative findings and references.
+- Use the [handoff checklist](resume.md) for an existing device. Keep the [recovery record](docs/stage-1.md) available offline.
+
+## Development setup
+
+Use a Linux host with rootless Podman, subordinate UID/GID mappings, private mount namespaces and a registered static QEMU AArch64 binfmt interpreter with the F flag. The tested host was x86-64. Provide Bash, GNU coreutils, findutils, tar, gzip, xz, cpio, libarchive (bsdtar), git, patch, make, bc, flex, bison, Perl, Python 3, OpenSSL and development headers, GnuPG including gpgv, e2fsprogs, kmod, pkg-config, Clang, LLD and LLVM tools. Install Rust with Cargo and the standard library for `aarch64-unknown-linux-gnu`. Use a filesystem supporting Unix metadata and a build path without spaces. APT needs network access. No hardware connection is needed to build.
+
+### Local configuration
+
+Start from an empty private workspace or follow [resume on a new host](#resume-on-a-new-host). Never replace an existing device key or configuration during setup.
+
+```bash
+umask 077
+mkdir -p .build/{inputs,mkbootimg,wifi/stock} .local/{device,patches} .recovery/firmware/images
+test -e .env.local || cp .env.example .env.local
+chmod 600 .env.local
+```
+
+Edit the trusted Bash assignments in `.env.local`. Take the board field from the matching stock BOOT header and PARTUUID from the actual USERDATA partition. Use the existing ext4 UUID, or choose a new UUID only for an explicitly planned format. The example values are placeholders. Keep network credentials and key files under `.local/device/` with mode 0600.
+
+| Input | Purpose |
+|---|---|
+| `wifi.conf` | Valid wpa_supplicant configuration for this device, including the correct regulatory country and control interface |
+| `authorized_keys` | Trusted public key lines for the tablet account over Wi-Fi. Keep the private key in the connecting host's SSH agent or key store |
+| `id`, `id.pub` | Separate USB diagnostic identity. For a new installation generate it once with `ssh-keygen -t ed25519 -f .local/device/id`. Load encrypted identities into the agent before batch use |
+| `host.pub`, `hosts` | Ed25519 host pin and USB known-hosts entry from the release actually deployed. Never adopt another candidate's pins before authenticating the deployment |
+
+### Source inputs
+
+The [private transfer](resume.md) contains the verified inputs for this device. When recreating the cache, use the following locations. Keep original archive bytes. For a fresh Git checkout of the kernel, fetch the tagged tree from `https://kernel.googlesource.com/pub/scm/linux/kernel/git/krzk/linux/` and verify the full object ID before building. Check [input hashes](boot/inputs.sha256), [boot tool hashes](boot/mkbootimg.sha256) and the additional source and firmware digests enforced by the build. Stop on any difference.
+
+| Local path | Origin |
+|---|---|
+| `.build/kernel/` | Git repository containing [Samsung tree 9fc107eb98607171cc06f6a0cc429c73ed285e33](https://kernel.googlesource.com/pub/scm/linux/kernel/git/krzk/linux/+/9fc107eb98607171cc06f6a0cc429c73ed285e33/), tag `samsung-dt64-7.5`. The build exports that commit. The verified `.recovery/kernel-source.tar.gz` is an alternative export without Git metadata |
+| `.build/wifi/linux-fc00f9f2fad40220e00073549b8c1ff10a01cdad.tar.gz` | [T510 reference archive](https://codeload.github.com/Mollomm1/linux-exynos7885/tar.gz/fc00f9f2fad40220e00073549b8c1ff10a01cdad) for FTS, ACPM and SCSC |
+| `.local/patches/gta3xllte-wifi-active.patch` | Required private input. [Provenance, hash and licensing](patches/README.md). A public clone alone cannot build the tested wireless driver |
+| `.build/mkbootimg/` | [AOSP d2bb0af5ba6d3198a3e99529c97eda1be0b5a093](https://android.googlesource.com/platform/system/tools/mkbootimg/+/d2bb0af5ba6d3198a3e99529c97eda1be0b5a093/), including the gki helper |
+| `.recovery/firmware/images/boot.img`, `.build/wifi/stock/vendor.img` | From the [matching Samsung AP](docs/stage-1.md). Decompress the BOOT and VENDOR members using lz4 and convert sparse VENDOR with simg2img to raw ext4. Preserve the CSC PIT separately |
+
+Inside `.build/inputs/` place the following files.
+
+- [Ubuntu Base](https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/) ARM64 archive `ubuntu-base-26.04.1-base-arm64.tar.gz` with its corresponding SHA256SUMS and SHA256SUMS.gpg saved as `sums` and `sums.gpg`. Export the Ubuntu CD Image signing key to the binary keyring `cd.gpg`. Verify fingerprint `843938DF228D22F7B3742BC0D94AA3F0EFE21092` independently. Retain the matching signed list when releases rotate.
+- [uniLoader b562da46](https://codeload.github.com/ivoszbg/uniLoader/tar.gz/b562da46f625979f91ef2cd30242d90721d0d185) as `uniloader.tar.gz`.
+- [Niri 8ed0da44](https://codeload.github.com/niri-wm/niri/tar.gz/8ed0da44d974c32c6877d2f4630c314da0717ecb) as `niri.tgz` and [26.04 vendored dependencies](https://github.com/niri-wm/niri/releases/download/v26.04/niri-26.04-vendored-dependencies.tar.xz) as `vendor.xz`.
+- `regulatory.db` and `regulatory.db.p7s` from the signed Arch Linux wireless-regdb 2026.09.03-1 package.
+
+### Build and inspect
+
+Start with an unused `.build/work/`. Keep previous candidates separately. The entry point exports local settings, builds in isolation and never flashes the tablet.
+
+```bash
+bash boot/verify-inputs
+bash boot/build all
+(cd .build/work/release && sha256sum -c SHA256SUMS)
+diff -u boot/rootfs/baseline.tsv .build/work/release/packages.tsv
+```
+
+The same steps can run individually as `bash boot/build STEP` in order.
+
+1. `kernel` exports the sources, applies board changes and builds Image, DTB and matching modules with LLVM.
+2. `prepare` verifies the signed Ubuntu base, runs ARM64 APT in a rootless mount namespace and downloads cross-build inputs separately from runtime packages.
+3. `niri` cross-compiles with the locked vendored dependencies and the [software renderer patch](patches/niri-software.patch).
+4. `package` checks firmware, prepares modules and a small Ubuntu initramfs, builds uniLoader, packs a 32 MiB Android v1 BOOT and compares the unpacked payload.
+5. `finish` configures the system, validates SSH and Niri, and writes the private RootFS, host pins, package list and checksums to `.build/work/release/`.
+
+APT follows signed updates. Review changes against the [measured package inventory](boot/rootfs/baseline.tsv). Keys and build metadata also vary. The archived release is the reference for restoring exact tested artifacts. Treat chroot build inputs as trusted code. Private archives contain keys and Wi-Fi credentials even if their filenames look generic.
+
+## Installation and recovery
+
+This is a board port for an already accessible boot chain. Verify the PIT, hardware identity, geometry, target UUIDs, artifact hashes and recovery access first. Obtain separate, explicit owner approval for each exact image and write scope. The [storage report](docs/stage-2.md) describes the offline installer and its limits. A working Ubuntu root can be recovered with its matching tested BOOT if that root remains intact. A damaged root requires a separate maintenance environment. No unattended flashing or partition-table operations are part of the build.
+
+Only promote a candidate after hardware validation and an ordinary reboot. Preserve the matching BOOT, RootFS, host pins, package inventory, kernel configuration, Image, DTB, measurements and SHA256SUMS under a new private `releases/` directory. Never overwrite the previous verified release.
+
+## Resume on a new host
+
+Follow [resume.md](resume.md) to verify a private handoff, check the deployed identity and measure the device. Read [Stage 5](docs/stage-5.md) before considering any device change.
+
+## Licensing
+
+[MIT](LICENSE) covers original project material except where specifically marked. Kernel, Niri and other upstream changes follow their [respective licenses and notices](patches/README.md). Keep upstream notices intact. The build downloads or consumes third-party software under its own terms. No rights to redistribute firmware, private inputs or compiled bundles are implied.

@@ -1,0 +1,214 @@
+diff --git a/Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml b/Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml
+index 1ffd17af3..92d071852 100644
+--- a/Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml
++++ b/Documentation/devicetree/bindings/input/touchscreen/samsung,s6sy761.yaml
+@@ -4,7 +4,7 @@
+ $id: http://devicetree.org/schemas/input/touchscreen/samsung,s6sy761.yaml#
+ $schema: http://devicetree.org/meta-schemas/core.yaml#
+ 
+-title: Samsung S6SY761 touchscreen controller
++title: Samsung S6SY761 and ST FTS1BA90A touchscreen controllers
+ 
+ maintainers:
+   - Andi Shyti <andi.shyti@kernel.org>
+@@ -14,7 +14,9 @@ allOf:
+ 
+ properties:
+   compatible:
+-    const: samsung,s6sy761
++    enum:
++      - samsung,s6sy761
++      - st,fts1ba90a
+ 
+   reg:
+     maxItems: 1
+diff --git a/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml b/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml
+index a1b3d9e6a..f644a4aa1 100644
+--- a/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml
++++ b/Documentation/devicetree/bindings/phy/samsung,usb3-drd-phy.yaml
+@@ -32,6 +32,7 @@ properties:
+       - samsung,exynos5433-usbdrd-phy
+       - samsung,exynos7-usbdrd-phy
+       - samsung,exynos7870-usbdrd-phy
++      - samsung,exynos7885-usbdrd-phy
+       - samsung,exynos850-usbdrd-phy
+       - samsung,exynos990-usbdrd-phy
+       - samsung,exynosautov920-usb31drd-combo-ssphy
+@@ -234,6 +235,7 @@ allOf:
+               - samsung,exynos5250-usbdrd-phy
+               - samsung,exynos5420-usbdrd-phy
+               - samsung,exynos7870-usbdrd-phy
++              - samsung,exynos7885-usbdrd-phy
+               - samsung,exynos850-usbdrd-phy
+               - samsung,exynos990-usbdrd-phy
+               - samsung,exynosautov920-usb31drd-combo-ssphy
+diff --git a/Documentation/devicetree/bindings/usb/samsung,exynos-dwc3.yaml b/Documentation/devicetree/bindings/usb/samsung,exynos-dwc3.yaml
+index 8af0143c3..25536859e 100644
+--- a/Documentation/devicetree/bindings/usb/samsung,exynos-dwc3.yaml
++++ b/Documentation/devicetree/bindings/usb/samsung,exynos-dwc3.yaml
+@@ -25,7 +25,9 @@ properties:
+           - const: samsung,exynos8890-dwusb3
+           - const: samsung,exynos7-dwusb3
+       - items:
+-          - const: samsung,exynos990-dwusb3
++          - enum:
++              - samsung,exynos7885-dwusb3
++              - samsung,exynos990-dwusb3
+           - const: samsung,exynos850-dwusb3
+ 
+   '#address-cells':
+diff --git a/arch/arm64/boot/dts/exynos/exynos7885.dtsi b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+index 6b994b487..33899f5fc 100644
+--- a/arch/arm64/boot/dts/exynos/exynos7885.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+@@ -480,6 +480,37 @@ i2c_7: i2c@11cd0000 {
+ 
+ 			status = "disabled";
+ 		};
++
++		usbdrd_phy: phy@135d0000 {
++			compatible = "samsung,exynos7885-usbdrd-phy";
++			reg = <0x135d0000 0x100>;
++			clocks = <&cmu_fsys CLK_FSYS_USB30DRD_ACLK_20PHYCTRL>,
++				 <&cmu_fsys CLK_FSYS_USB20PHY_CLKCORE>;
++			clock-names = "phy", "ref";
++			samsung,pmu-syscon = <&pmu_system_controller>;
++			#phy-cells = <1>;
++			status = "disabled";
++		};
++
++		usbdrd: usb@13600000 {
++			compatible = "samsung,exynos7885-dwusb3",
++				     "samsung,exynos850-dwusb3";
++			ranges = <0x0 0x13600000 0x10000>;
++			clocks = <&cmu_fsys CLK_FSYS_USB30DRD_BUS_CLK_EARLY>,
++				 <&cmu_fsys CLK_FSYS_USB30DRD_REF_CLK>;
++			clock-names = "bus_early", "ref";
++			#address-cells = <1>;
++			#size-cells = <1>;
++			status = "disabled";
++
++			usbdrd_dwc3: usb@0 {
++				compatible = "snps,dwc3";
++				reg = <0x0 0x10000>;
++				interrupts = <GIC_SPI 135 IRQ_TYPE_LEVEL_HIGH>;
++				phys = <&usbdrd_phy 0>;
++				phy-names = "usb2-phy";
++			};
++		};
+ 	};
+ };
+ 
+diff --git a/drivers/phy/samsung/phy-exynos5-usbdrd.c b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+index 087d552eb..77bba7912 100644
+--- a/drivers/phy/samsung/phy-exynos5-usbdrd.c
++++ b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+@@ -483,6 +483,7 @@ struct exynos5_usbdrd_phy_drvdata {
+ 	int n_clks;
+ 	const char * const *core_clk_names;
+ 	int n_core_clks;
++	unsigned long set_ref_clk_rate;
+ 	const char * const *regulator_names;
+ 	int n_regulators;
+ 	u32 pmu_offset_usbdrd0_phy;
+@@ -1847,6 +1848,15 @@ static int exynos5_usbdrd_phy_clk_handle(struct exynos5_usbdrd_phy *phy_drd)
+ 			return dev_err_probe(phy_drd->dev, -ENODEV,
+ 					     "failed to find phy reference clock\n");
+ 
++		/* Some SoCs (e.g. Exynos7885) leave the reference clock unset */
++		if (phy_drd->drv_data->set_ref_clk_rate) {
++			ret = clk_set_rate(ref_clk,
++					   phy_drd->drv_data->set_ref_clk_rate);
++			if (ret)
++				return dev_err_probe(phy_drd->dev, ret,
++						     "failed to set ref clock rate\n");
++		}
++
+ 		ref_rate = clk_get_rate(ref_clk);
+ 		ret = exynos5_rate_to_clk(ref_rate, &phy_drd->extrefclk);
+ 		if (ret)
+@@ -2095,6 +2105,19 @@ static const struct exynos5_usbdrd_phy_drvdata exynos7870_usbdrd_phy = {
+ 	.n_regulators		= ARRAY_SIZE(exynos5_regulator_names),
+ };
+ 
++static const struct exynos5_usbdrd_phy_drvdata exynos7885_usbdrd_phy = {
++	.phy_cfg                = phy_cfg_exynos850,
++	.phy_ops                = &exynos850_usbdrd_phy_ops,
++	.pmu_offset_usbdrd0_phy = EXYNOS7885_PHY_CTRL_USB20,
++	.clk_names		= exynos5_clk_names,
++	.n_clks			= ARRAY_SIZE(exynos5_clk_names),
++	.core_clk_names		= exynos5_core_clk_names,
++	.n_core_clks		= ARRAY_SIZE(exynos5_core_clk_names),
++	.regulator_names	= exynos5_regulator_names,
++	.n_regulators		= ARRAY_SIZE(exynos5_regulator_names),
++	.set_ref_clk_rate       = 50 * MHZ,
++};
++
+ static const struct exynos5_usbdrd_phy_drvdata exynos850_usbdrd_phy = {
+ 	.phy_cfg		= phy_cfg_exynos850,
+ 	.phy_ops		= &exynos850_usbdrd_phy_ops,
+@@ -2929,6 +2952,9 @@ static const struct of_device_id exynos5_usbdrd_phy_of_match[] = {
+ 	}, {
+ 		.compatible = "samsung,exynos7870-usbdrd-phy",
+ 		.data = &exynos7870_usbdrd_phy
++	}, {
++		.compatible = "samsung,exynos7885-usbdrd-phy",
++		.data = &exynos7885_usbdrd_phy
+ 	}, {
+ 		.compatible = "samsung,exynos850-usbdrd-phy",
+ 		.data = &exynos850_usbdrd_phy
+diff --git a/include/linux/soc/samsung/exynos-regs-pmu.h b/include/linux/soc/samsung/exynos-regs-pmu.h
+index db8a7ca81..73d9c509d 100644
+--- a/include/linux/soc/samsung/exynos-regs-pmu.h
++++ b/include/linux/soc/samsung/exynos-regs-pmu.h
+@@ -665,6 +665,9 @@
+ /* For Exynos990 */
+ #define EXYNOS990_PHY_CTRL_USB20				(0x72C)
+ 
++/* For Exynos7885 */
++#define EXYNOS7885_PHY_CTRL_USB20				(0x674)
++
+ /* For Exynos7870 */
+ #define EXYNOS7870_MIPI_PHY_CONTROL0				(0x070c)
+ #define EXYNOS7870_MIPI_PHY_CONTROL1				(0x0714)
+--- a/arch/arm64/boot/dts/exynos/exynos7885-gta3xllte.dts
++++ b/arch/arm64/boot/dts/exynos/exynos7885-gta3xllte.dts
+@@ -68,6 +68,12 @@
+ 		      <0x0 0xc0000000 0x40000000>;
+ 	};
+ 
++	/* TODO: Remove this once PMIC is implemented */
++	reg_dummy: regulator-0 {
++		compatible = "regulator-fixed";
++		regulator-name = "dummy_reg";
++	};
++
+ 	reserved-memory {
+ 		ranges;
+ 		#address-cells = <2>;
+@@ -127,3 +133,25 @@
+ 		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+ 	};
+ };
++
++&usbdrd {
++	vdd10-supply = <&reg_dummy>;
++	vdd33-supply = <&reg_dummy>;
++
++	status = "okay";
++};
++
++&usbdrd_dwc3 {
++	/*
++	 * SoC in theory supports SS but no known device (including this one)
++	 * has it wired up.
++	 */
++	maximum-speed = "high-speed";
++
++	/* Force to peripheral until we have Type-C working */
++	dr_mode = "peripheral";
++};
++
++&usbdrd_phy {
++	status = "okay";
++};

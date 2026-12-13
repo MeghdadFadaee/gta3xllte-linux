@@ -1,0 +1,76 @@
+#!/bin/sh
+set -eu
+
+dev=/sys/bus/platform/devices/120c0000.wifibt
+acpm=/sys/bus/platform/devices/firmware:power-management
+
+case "${1:-}" in
+    "")
+        if [ "$(blockdev --getro /dev/mmcblk0p33)" != 1 ]; then
+            printf 'USERDATA is writable. Stop.\n' >&2
+            exit 1
+        fi
+        ;;
+    --installed-system)
+        if ! awk '$1 == "/dev/mmcblk0p33" && $2 == "/" && $3 == "ext4" {found=1}
+                  END {exit !found}' /proc/mounts; then
+            printf 'Expected the installed SM-T515 root. Stop.\n' >&2
+            exit 1
+        fi
+        ;;
+    *) exit 2 ;;
+esac
+
+/usr/local/sbin/wifi-preflight
+pmu=$(cat "$dev/pmu_state")
+power=$(printf '%s\n' "$pmu" | awk '$1 == "0140:" {print $2}')
+start=$(printf '%s\n' "$pmu" | awk '$1 == "0144:" {print $2}')
+status=$(printf '%s\n' "$pmu" | awk '$1 == "0148:" {print $2}')
+rail=$(printf '%s\n' "$pmu" | awk '$1 == "3644:" {print $2}')
+if [ -z "$power" ] || [ -z "$start" ] || [ "$status" != 00000000 ] ||
+   [ "$rail" != 00020001 ] || [ "$((0x$power & 0x2))" -ne 0 ] ||
+   [ "$((0x$start & 0x8))" -ne 0 ]; then
+    printf 'WLBT is not powered off or the shared rail is not in the expected state. Stop.\n' >&2
+    exit 1
+fi
+cp=$(cat "$dev/cp_mailbox_state")
+printf '%s\n' "$cp"
+case "$cp" in
+    *' wakeup=0 '*) ;;
+    *) printf 'CP wakeup is already asserted. Stop.\n' >&2; exit 1 ;;
+esac
+cat "$dev/shared_rail_selftest"
+
+modprobe exynos7885_acpm_mbox
+modprobe acpm_protocol
+fvp=$(cat "$acpm/fvp_state")
+printf '%s\n' "$fvp"
+case "$fvp" in
+    *' size=12288 attached=0 stay=1')
+        printf '1\n' > "$acpm/attach_fvp"
+        ;;
+    *' size=12288 attached=1 stay=1') ;;
+    *) printf 'Unexpected ACPM FVP descriptor. Stop.\n' >&2; exit 1 ;;
+esac
+fvp=$(cat "$acpm/fvp_state")
+printf '%s\n' "$fvp"
+case "$fvp" in
+    *' size=12288 attached=1 stay=1') ;;
+    *) printf 'ACPM did not confirm FVP attachment. Stop.\n' >&2; exit 1 ;;
+esac
+
+printf '1\n' > "$dev/prepare_voltage"
+voltage=$(cat "$dev/prepare_voltage")
+printf '%s\n' "$voltage"
+[ "$voltage" = 'attempted=1 prepared=1' ]
+
+for control in stage_firmware prepare_memory prepare_config; do
+    printf '1\n' > "$dev/$control"
+done
+
+modprobe scsc_mx
+modprobe scsc_wlan
+test -e /sys/class/net/wlan0
+printf '1\n' > "$dev/arm_start"
+ip link set wlan0 up
+cat "$dev/state" "$dev/firmware_status"

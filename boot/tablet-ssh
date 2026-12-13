@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"/..
+source ./.env.local
+host=$T515_SSH_HOST
+if [[ -s .local/device/ip.local ]]; then host=$(cat .local/device/ip.local); fi
+pub=$(cut -d' ' -f1,2 .local/device/host.pub)
+[[ $host =~ ^[a-zA-Z0-9._-]+$ && $pub =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]]
+args=(-T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o ConnectTimeout=10 -o HostKeyAlias=t515-lab -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile=/dev/null -o "KnownHostsCommand=/bin/echo t515-lab $pub" "tablet@$host")
+if [[ -z ${T515_SSH_RELAY:-} ]]; then exec ssh "${args[@]}" "${1:-/bin/sh -s}"; fi
+cmd="exec ssh"
+for a in "${args[@]}" "${1:-/bin/sh -s}"; do cmd+=" '${a//\'/\'\\\'\'}'"; done
+exec ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no "$T515_SSH_RELAY" "$cmd"

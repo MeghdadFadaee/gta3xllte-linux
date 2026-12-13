@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+
+dev=/sys/bus/platform/devices/120c0000.wifibt
+if [ ! -e "$dev/state" ]; then
+    modprobe exynos_scsc_wifibt enable=1
+fi
+
+state=$(cat "$dev/state")
+printf 'WLBT state: %s\n' "$state"
+[ "$state" = inert ]
+cat "$dev/pmu_state" "$dev/shared_rail_state" "$dev/mif_intr_selftest"
+
+if ! printf '%s\n' postmarketos/mx140/mx140.bin > "$dev/verify_firmware"; then
+    cat "$dev/firmware_status"
+    exit 1
+fi
+cat "$dev/firmware_status"
