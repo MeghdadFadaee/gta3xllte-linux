@@ -6,11 +6,19 @@ umask 022
 set -a
 source .env.local
 set +a
+if [[ ${1:-all} =~ ^(maintenance|installer)$ ]]; then exec bash boot/maintenance/build "$1"; fi
+if [[ ${1:-all} =~ ^(candidate-boot|clean-boot)$ ]]; then exec bash boot/repack-candidate "$1"; fi
 work=$PWD/.build/work
 mkdir -p "$work"
 chmod 700 "$work"
 if [[ ${1:-all} =~ ^(all|package|finish)$ ]]; then
-    for file in .local/device/{authorized_keys,wifi.conf,id.pub}; do
+    export T515_ACCESS_PROFILE=${T515_ACCESS_PROFILE:-lab}
+    case $T515_ACCESS_PROFILE in
+        lab) credential=id.pub ;;
+        console) credential=console.hash ;;
+        *) echo "Invalid T515_ACCESS_PROFILE" >&2; exit 2 ;;
+    esac
+    for file in .local/device/{authorized_keys,wifi.conf} ".local/device/$credential"; do
         test -s "$file" || { echo "Missing $file" >&2; exit 1; }
     done
     : "${T515_ROOT_UUID:?}" "${T515_USERDATA_PARTUUID:?}" "${T515_BOOT_BOARD:?}"
@@ -27,5 +35,5 @@ case ${1:-all} in
         for step in kernel prepare niri package finish; do
             bash boot/build "$step"
         done ;;
-    *) echo 'Usage: bash boot/build [kernel|prepare|niri|package|finish|all]' >&2; exit 2 ;;
+    *) echo 'Usage: bash boot/build [kernel|prepare|niri|package|finish|maintenance|installer|candidate-boot|clean-boot|all]' >&2; exit 2 ;;
 esac

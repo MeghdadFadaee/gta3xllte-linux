@@ -1,0 +1,48 @@
+#!/bin/bash
+# Reuse the pinned Stage 5 candidate without replacing its RootFS or host keys.
+set -euo pipefail
+cd "$(dirname "$0")"/..
+umask 077
+src=$PWD/.build/candidate
+case ${1:-candidate-boot} in
+    candidate-boot) out=$PWD/.build/candidate-boot ;;
+    clean-boot) out=$PWD/.build/clean-boot ;;
+    *) exit 2 ;;
+esac
+test ! -e "$out"
+(cd "$src" && sha256sum --quiet -c SHA256SUMS)
+echo "d4ffe7f381414e1f82ac8164a724f82278409ec2a3b7212979c70981a2f2ac89  $src/Image
+19f803016fdb853de9be75563a385abb15adb0cc9d11efc9ac203ac1a97b55fc  $src/dtb
+3c4868fca089a1db7e71e33c59ab591dc45c5ad652f7b78906fa2acb28355f54  $src/initramfs.cpio.gz
+086fe24b79ad8ba3e1f5eed877386bd98ac5655095854181df1e86be510cf732  .build/inputs/uniloader.tar.gz" | sha256sum -c -
+tmp=$(mktemp -d "$PWD/.build/repack.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+kernel=$tmp/kernel/arch/arm64/boot
+mkdir -p "$kernel/dts/exynos" "$tmp/loader" "$tmp/output" "$tmp/root"
+ln -s "$src/Image" "$kernel/Image"
+ln -s "$src/dtb" "$kernel/dts/exynos/exynos7885-gta3xllte.dtb"
+tar --strip-components=1 -xf .build/inputs/uniloader.tar.gz -C "$tmp/loader"
+umask 022
+(cd "$tmp/root" && gzip -dc "$src/initramfs.cpio.gz" | cpio --quiet -id --no-absolute-filenames)
+# Stage 5 init predates the optional console profile.
+echo "68e146ae4d084e14ed65fc37c4013fe9190068fcc14dbeb4c67d82e7eacfc4ee  $tmp/root/init" | sha256sum -c -
+if [[ ${1:-} == clean-boot ]]; then
+    # Fixed root selection. The tested BOOT still selects the original directory.
+    sed -i 's|/mnt/ubuntu-lab|/mnt/ubuntu-stage6|g' "$tmp/root/init"
+    grep -Fq 'mount -o bind /mnt/ubuntu-stage6 /ubuntu' "$tmp/root/init"
+    qemu-aarch64-static "$tmp/root/bin/busybox" sh -n "$tmp/root/init"
+fi
+cmp "$tmp/root/t515/id.pub" .local/device/id.pub
+cmp "$tmp/root/t515/allow-software.conf" boot/systemd/allow-software.conf
+cmp "$tmp/root/etc/tablet-root-uuid" <(printf '%s\n' "$T515_ROOT_UUID")
+cmp "$tmp/root/etc/tablet-root-partuuid" <(printf '%s\n' "$T515_USERDATA_PARTUUID")
+bash -n boot/usb/usb
+install -m644 boot/usb/{usb,usb.service} "$tmp/root/t515/"
+(cd "$tmp/root" && find . -print0 | LC_ALL=C sort -z |
+    cpio --null -o -H newc --owner=0:0 --reproducible --quiet) |
+    gzip -n -6 >"$tmp/output/initramfs.cpio.gz"
+KERNEL_OUT="$tmp/kernel" UNILOADER_DIR="$tmp/loader" \
+    bash boot/package-image.sh "$tmp/output" boot-sm-t515-ubuntu.img >"$tmp/build.log" || { tail -15 "$tmp/build.log"; exit 1; }
+mkdir -m700 "$out"
+mv "$tmp/output"/{boot-sm-t515-ubuntu.img,initramfs.cpio.gz,SHA256SUMS} "$out/"
+(cd "$out" && sha256sum -c SHA256SUMS && cat SHA256SUMS)

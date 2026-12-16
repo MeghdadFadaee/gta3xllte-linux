@@ -1,0 +1,37 @@
+#!/bin/bash
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin LC_ALL=C
+trap 'echo "[FAIL] Maintenance halted. Use Download Mode."; while :; do sleep 60; done' EXIT
+set -eu
+echo 'SM-T515 - RAM maintenance'
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs -o mode=755,nosuid,nodev,size=256m tmpfs /run
+/bin/sh /bin/probe-emmc
+test "$(cat /sys/class/block/mmcblk0/size)" = 61071360
+test "$(cat /sys/class/block/mmcblk0p33/start)" = 8488960
+test "$(cat /sys/class/block/mmcblk0p33/size)" = 52568064
+grep -Fxq "PARTUUID=$(cat /etc/tablet-root-partuuid)" /sys/class/block/mmcblk0p33/uevent
+echo '[ OK ] eMMC geometry and read-only protection'
+if [[ $(blkid -p -s TYPE -o value /dev/mmcblk0p33) == ext4 &&
+      $(blkid -p -s UUID -o value /dev/mmcblk0p33) == "$(cat /etc/tablet-root-uuid)" ]]; then
+    echo '[ OK ] Existing root identity'
+else
+    echo '[WARN] Existing root missing or different'
+fi
+mount -t configfs configfs /sys/kernel/config
+ip link set lo up
+mkdir -p /run/sshd /run/t515
+cp /etc/authorized_keys /run/t515/id.pub
+ssh-keygen -q -t ed25519 -N '' -f /run/host
+echo 'USB host fingerprint for this boot:'
+ssh-keygen -lf /run/host.pub
+if test -x /boot/install-emmc-root; then
+    echo 'USB installer ready for a separate root. No automatic writes.'
+else
+    echo 'Starting USB archive check. No installation.'
+fi
+while :; do
+    /bin/bash /bin/usb --maintenance || echo '[WARN] USB bridge exited'
+    sleep 4
+done

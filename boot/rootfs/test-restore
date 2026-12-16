@@ -1,0 +1,33 @@
+#!/bin/bash
+# Host only. Pass a release directory. Never accept device paths as a destination.
+set -euo pipefail
+cd "$(dirname "$0")"/../..
+release=${1:?release directory}
+(cd "$release" && sha256sum --quiet -c SHA256SUMS)
+hash=$(awk '$2 ~ /^(\.\/)?rootfs\.tar\.gz$/ {print $1}' "$release/SHA256SUMS")
+umask 077
+work=$(mktemp -d "$PWD/.build/restore.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/tree"
+case ${2:-ubuntu-lab} in
+    ubuntu-lab|ubuntu-stage6) name=${2:-ubuntu-lab} ;;
+    *) exit 2 ;;
+esac
+root=$work/tree/$name
+bash boot/rootfs/unpack "$release/rootfs.tar.gz" "$hash" "$root"
+chroot "$root" dpkg-query -W | diff -u "$release/packages.tsv" -
+chroot "$root" /usr/local/bin/niri validate -c /etc/niri/config.kdl
+image=$work/userdata.raw
+truncate -s $((52568064 * 512)) "$image"
+head -c 20480 /dev/urandom > "$work/tail"
+dd if="$work/tail" of="$image" bs=4096 seek=6571003 conv=notrunc status=none
+mkfs.ext4 -q -b 4096 -E nodiscard -L sm-t515-root -m 1 -d "$work/tree" "$image" 6571003
+e2fsck -fn "$image"
+tail -c 20480 "$image" | cmp - "$work/tail"
+for file in .t515-ready usr/lib/systemd/systemd usr/local/bin/niri etc/niri/config.kdl home/tablet/.ssh/authorized_keys; do
+    debugfs -R "dump /$name/$file $work/check" "$image"
+    cmp "$work/check" "$root/$file"
+    unlink "$work/check"
+done
+debugfs -R "stat /$name/usr/bin/sudo.ws" "$image" | grep 'Mode: *04755'
+echo "Host ext4 restore checked for $release"

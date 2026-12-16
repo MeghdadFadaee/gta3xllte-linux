@@ -2,7 +2,7 @@
 
 Native ARM64 Linux on the Galaxy Tab A 10.1 LTE (2019), board `gta3xllte`. The tablet boots from internal eMMC through uniLoader and a board-specific Linux kernel. Ubuntu Base 26.04.1 LTS supplies glibc, APT and systemd. Niri runs a portrait Wayland session with Foot and a touch keyboard.
 
-**Development hardware only.** One unit booted and rebooted into the session with internal Wi-Fi, SSH and APT working. Rendering uses Mesa llvmpipe on simpledrm. No GPU acceleration has been demonstrated. Anyone with physical access to the automatic session can use passwordless sudo. Keep BOOT, RootFS and all installation inputs private. The consolidated build has a new early userspace and awaits a separate device test.
+**Development hardware only.** One unit booted and rebooted into the session with internal Wi-Fi, SSH and APT working. Rendering uses Mesa llvmpipe on simpledrm. No GPU acceleration has been demonstrated. Anyone with physical access to the automatic session can use passwordless sudo. Keep BOOT, RootFS and all installation inputs private. The [Stage 6 installation](docs/stage-6.md) passed two boots on one tablet. Later source changes require separate validation.
 
 - Read the [architecture](PROJECT_OVERVIEW.md), [goals](PROJECT_GOALS.md), [status](PROJECT_STATUS.md), [roadmap and stage reports](docs/roadmap.md) and [development rules](AGENTS.md).
 - See the [English study](docs/RESEARCH.md) for experiments, measured results, negative findings and references.
@@ -53,6 +53,10 @@ Inside `.build/inputs/` place the following files.
 
 ### Build and inspect
 
+The default `T515_ACCESS_PROFILE=lab` starts the development session and USB diagnostics. The optional `console` profile has only been checked on the host. It omits automatic Niri and USB diagnostics, keeps key-only network SSH and requires a password for sudo. Before a console build, create a private SHA-512 crypt hash once with `(umask 077; set -C; openssl passwd -6 >.local/device/console.hash)`. Keep the same profile through packaging and finish. Use a fresh workspace for each profile. Never mix the BOOT and RootFS of different profiles.
+
+Full builds default to `ubuntu-lab`. Set `T515_BOOT_ROOT=ubuntu-stage6` for packaging against the new directory. This selects a path inside BOOT and leaves the installer and host pins unchanged. The current device uses `ubuntu-stage6` via the pinned Stage 6 `clean-boot` repack. The optional maintenance, installer and repack targets require the original private candidate inputs. They do not flash the device.
+
 Start with an unused `.build/work/`. Keep previous candidates separately. The entry point exports local settings, builds in isolation and never flashes the tablet.
 
 ```bash
@@ -80,7 +84,7 @@ Only promote a candidate after hardware validation and an ordinary reboot. Prese
 
 ## Resume on a new host
 
-Follow [resume.md](resume.md) to verify a private handoff, check the deployed identity and measure the device. Read [Stage 5](docs/stage-5.md) before considering any device change.
+Follow [resume.md](resume.md) to verify a private handoff, check the deployed identity and measure the device. Read [Stage 6](docs/stage-6.md) before considering any device change.
 
 ## Licensing
 

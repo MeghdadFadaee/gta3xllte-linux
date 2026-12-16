@@ -6,6 +6,15 @@ cd "$(dirname "$0")"/../..
 project=$PWD
 device=$project/.local/device
 cd .build/work
+case ${T515_ACCESS_PROFILE:-lab} in
+    lab) test -f release/initramfs/t515/usb.service ;;
+    console)
+        test -d release/initramfs/t515
+        test ! -e release/initramfs/t515/usb.service
+        install -m600 "$device/console.hash" root/tmp/console.hash
+        ;;
+    *) exit 2 ;;
+esac
 files=release/bundle/root-files
 cp -a "$files/lib/." root/usr/lib/
 cp -a "$files/usr/local/." root/usr/local/
@@ -17,7 +26,7 @@ install -Dm755 niri/target/aarch64-unknown-linux-gnu/release/niri root/usr/local
 install -m755 "$project"/boot/rootfs/setup root/tmp/setup
 install -m600 "$device/wifi.conf" root/etc/sm-t515-wifi.conf
 install -m600 "$device/authorized_keys" root/tmp/authorized_keys
-unshare -m bash "$project"/boot/rootfs/root.sh '/tmp/setup; niri --version; niri validate -c /etc/niri/config.kdl; getconf GNU_LIBC_VERSION; apt-get clean'
+unshare -m bash "$project"/boot/rootfs/root.sh '/tmp/setup ${T515_ACCESS_PROFILE:-lab}; niri --version; niri validate -c /etc/niri/config.kdl; getconf GNU_LIBC_VERSION; apt-get clean'
 unlink root/usr/sbin/policy-rc.d
 unlink root/tmp/setup
 touch root/.t515-ready

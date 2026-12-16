@@ -1,6 +1,6 @@
 # Resume on a new Linux host
 
-Read [status](PROJECT_STATUS.md), [goals](PROJECT_GOALS.md), [architecture](PROJECT_OVERVIEW.md), [roadmap](docs/roadmap.md) and [the integration record](docs/stage-5.md). Review Git status, staged and unstaged diffs, untracked files and the owner-approved revision. A fresh public checkout contains build code, licenses and documentation. Recovery assets travel separately.
+Read [status](PROJECT_STATUS.md), [goals](PROJECT_GOALS.md), [architecture](PROJECT_OVERVIEW.md), [roadmap](docs/roadmap.md) [the integration record](docs/stage-5.md) and [Stage 6](docs/stage-6.md). Review Git status, staged and unstaged diffs, untracked files and the owner-approved revision. A fresh public checkout contains build code, licenses and documentation. Recovery assets travel separately.
 
 ## Verify the handoff
 
@@ -32,6 +32,8 @@ sha256sum .local/patches/gta3xllte-wifi-active.patch .recovery/kernel-source.tar
 
 Compare the SCSC digest with the [patch record](patches/README.md). Check the device-specific settings against the trusted record. The original host's network SSH agent, relay credentials, local tool installations and system permissions are separate. Recreate any required relay alias and pin it independently on the new host. Do not copy the hardware identifiers, credentials or firmware to another device.
 
+The original transfer predates Stage 6. Transfer the private `releases/ubuntu-26.04.1-stage6/` and `releases/stage-6-boot/` directories and the separate live backup of the previous root securely. Verify their manifests against trusted copies. Keep the original USB identity and both sets of host pins. The installer refuses an existing destination. Preserve the original private `.build/candidate/` separately if you need to repeat the pinned repack or installer build. For a new full build targeting the current directory set `T515_BOOT_ROOT=ubuntu-stage6`. Verify the resulting BOOT separately.
+
 ## Host checks
 
 Use the [build requirements](README.md#development-setup). Confirm rootless mappings, static AArch64 binfmt, Rust target, QEMU, kmod and firmware extraction tools. Verify the archive without touching a block device. Choose a new destination each time.
@@ -40,7 +42,8 @@ Use the [build requirements](README.md#development-setup). Confirm rootless mapp
 podman unshare cat /proc/self/uid_map
 rustc --print target-libdir --target aarch64-unknown-linux-gnu
 qemu-aarch64-static --version
-r="$PWD/releases/ubuntu-26.04.1"
+r="$PWD/releases/ubuntu-26.04.1-stage6"
+(cd "$r" && sha256sum -c SHA256SUMS)
 hash=$(awk '/rootfs.tar.gz$/ {print $1}' "$r/SHA256SUMS")
 podman unshare bash boot/rootfs/unpack "$r/rootfs.tar.gz" "$hash" "$PWD/.build/restore-check"
 podman unshare chroot .build/restore-check /usr/local/bin/niri validate -c /etc/niri/config.kdl
@@ -49,7 +52,7 @@ podman unshare chroot .build/restore-check dpkg-query -W | diff -u "$r/packages.
 
 ## Read-only device verification
 
-Use the existing agent or key store on the host that connects to the tablet. Set `T515_SSH_RELAY` only when needed. A private DHCP cache in `.local/device/ip.local` takes precedence over `T515_SSH_HOST`. The transfer captures the address at backup time. A stale address can look like a boot failure. With a trusted USB cable and temporary read/write permission on the correct ACM node, run `bash boot/usb/update-ip` to refresh it using the pinned SSH identity. Re-enumeration can expire temporary permissions.
+For the current installation run `export T515_ROOT_PROFILE=stage6` before using any network or USB helper. After an authorized rollback to ubuntu-lab, use `unset T515_ROOT_PROFILE`. This variable only selects host pins. Use the existing agent or key store on the host that connects to the tablet. Set `T515_SSH_RELAY` only when needed. A private DHCP cache in `.local/device/ip.local` takes precedence over `T515_SSH_HOST`. The transfer captures the address at backup time. A stale address can look like a boot failure. With a trusted USB cable and temporary read/write permission on the correct ACM node, run `bash boot/usb/update-ip` to refresh it using the pinned SSH identity. Re-enumeration can expire temporary permissions.
 
 ```bash
 bash boot/tablet-ssh 'uname -r; findmnt -no SOURCE /; cat /proc/1/comm'
@@ -59,4 +62,4 @@ bash boot/tablet-ssh 'dpkg-query -W' | diff -u boot/rootfs/baseline.tsv -
 bash boot/tablet-ssh < boot/measure
 ```
 
-Compare with [Stage 5](docs/stage-5.md) and [recorded digests](docs/RESEARCH.md#111-source-and-artifact-identifiers). The optional `bash boot/tablet-ssh < boot/benchmark` opens temporary Foot windows and measures IPC visibility. Keep output private. Report missing inputs or differences before planning any writes. Wait for the owner's decision before beginning the next stage.
+Compare with [Stage 6](docs/stage-6.md) and [recorded digests](docs/RESEARCH.md#111-source-and-artifact-identifiers). The optional `bash boot/tablet-ssh < boot/benchmark` opens temporary Foot windows and measures IPC visibility. Keep output private. Report missing inputs or differences before planning any writes. Wait for the owner's decision before beginning the next stage.

@@ -170,9 +170,13 @@ A host reconstruction produced the same 231 package versions, final kernel confi
 
 The public [renderer patch](../patches/niri-software.patch) has SHA-256 d97bb45d9cae82f533974a4935eb5db54ce6a932da733b8304441d1dc69a23bc. The board DTB digest was 19f803016fdb853de9be75563a385abb15adb0cc9d11efc9ac203ac1a97b55fc. The kernel configuration digest was b640b1fc59a2536458261e81dca463d6a0f84e01db03c6edc1eeb9c7bee4f890. These checks do not establish binary reproducibility or an end-to-end recovery test.
 
+### 11.4 Follow-up on 16 December 2026
+
+In [Stage 6](stage-6.md), the rebuilt kernel and root archive ran on the same board after a repack that changed USB handling and selected a separate directory on the existing ext4 filesystem. The full BOOT digest and 231 package versions matched on two boots. A normal restart returned to Niri. The owner confirmed touch entry and deletion in English and Persian. The independent RAM environment verified both archives. Restoring the previous BOOT was tested with an intact root. Complete device recovery and the later console profile remain untested on hardware. The earlier measurements describe the earlier installation.
+
 ## 12. Future work
 
-Prioritize a secure recovery route and reproducible fresh installation. Measure idle and interactive power before and after each graphics change. Validate the GPU power domain and clocks, exercise Mesa with real render nodes and repeat the session with unmodified Niri. Check rapid input, Persian text shaping and session recovery under load. Validate cold headless boot, peripherals and power management before expanding into multimedia and cellular services.
+Repeat installation from a fresh host and validate recovery from root filesystem loss. Measure idle and interactive power before and after each graphics change. Validate the GPU power domain and clocks, exercise Mesa with real render nodes and repeat the session with unmodified Niri. Check rapid input, Persian text shaping and session recovery under load. Validate cold headless boot, peripherals and power management before expanding into multimedia and cellular services.
 
 ## 13. Conclusion
 

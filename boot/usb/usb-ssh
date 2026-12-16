@@ -1,7 +1,13 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"/../..
+pins=.local/device
+case ${T515_ROOT_PROFILE:-lab} in
+    lab) ;;
+    stage6) pins=releases/ubuntu-26.04.1-stage6 ;;
+    *) echo "Invalid T515_ROOT_PROFILE" >&2; exit 2 ;;
+esac
 exec ssh -F /dev/null -T -o BatchMode=yes -o IdentitiesOnly=yes -i .local/device/id \
- -o StrictHostKeyChecking=yes -o UserKnownHostsFile=.local/device/hosts -o UpdateHostKeys=no \
- -o HostKeyAlgorithms=ssh-ed25519 -o ConnectTimeout=14 -o ProxyCommand='python3 boot/usb/serial.py' \
+ -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$pins/hosts" -o UpdateHostKeys=no \
+ -o HostKeyAlgorithms=ssh-ed25519 -o ConnectTimeout=32 -o ProxyCommand='python3 boot/usb/serial.py' \
  tablet@tablet-usb "${1:-/bin/sh -s}"

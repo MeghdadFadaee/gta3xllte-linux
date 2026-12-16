@@ -1,0 +1,24 @@
+#!/bin/bash
+# Publish only a new directory. No removal or rename of the existing installation.
+set -euo pipefail
+archive=${1:?}
+hash=${2:?}
+target=${3:?}
+case ${4:?} in
+    INSTALL-STAGE6)
+        test -d "$target/ubuntu-lab" && test ! -L "$target/ubuntu-lab" || exit 1
+        test -f "$target/ubuntu-lab/.t515-ready"
+        test -x "$target/ubuntu-lab/usr/lib/systemd/systemd"
+        dest=$target/ubuntu-stage6 ;;
+    INSTALL-EMPTY|ERASE-SM-T515-USERDATA) dest=$target/ubuntu-lab ;;
+    *) exit 2 ;;
+esac
+incoming=$target/.ubuntu-incoming
+for path in "$dest" "$incoming"; do
+    test ! -e "$path" && test ! -L "$path" || exit 1
+done
+bash "$(dirname "$0")/unpack" "$archive" "$hash" "$incoming"
+sync
+mv -T -n "$incoming" "$dest"
+test ! -e "$incoming"
+sync

@@ -1,0 +1,73 @@
+#!/bin/bash
+# Host only. Bundle the tested kernel with a RAM-only archive checker.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"/../..
+ref=$PWD/releases/ubuntu-26.04.1
+candidate=$PWD/.build/candidate
+for d in "$ref" "$candidate"; do (cd "$d" && sha256sum --quiet -c SHA256SUMS); done
+echo "5e9fe9740b54fc9901e75d490269a8e382790229c1d9b156df26daba70921557  $ref/rootfs.tar.gz
+fec6538b42609d10c0932040b706a54d8b9e8a1c5cd3e23f5ed19a481306cab7  $ref/Image
+19f803016fdb853de9be75563a385abb15adb0cc9d11efc9ac203ac1a97b55fc  $ref/dtb
+3c4868fca089a1db7e71e33c59ab591dc45c5ad652f7b78906fa2acb28355f54  $candidate/initramfs.cpio.gz
+e186196a00120df9777cbbb31f5b3f0be1b95e971d7843da0b5f5569d911d034  $candidate/rootfs.tar.gz
+086fe24b79ad8ba3e1f5eed877386bd98ac5655095854181df1e86be510cf732  .build/inputs/uniloader.tar.gz" | sha256sum -c -
+cmp .local/device/id.pub "$ref/id.pub"
+case ${1:-maintenance} in
+    maintenance) out=$PWD/.build/maintenance ;;
+    installer) out=$PWD/.build/installer ;;
+    *) exit 2 ;;
+esac
+test ! -e "$out"
+tmp=$(mktemp -d "$PWD/.build/maintenance.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+root=$tmp/root
+src=$tmp/src
+kernel=$tmp/kernel/arch/arm64/boot
+mkdir -p "$src" "$kernel/dts/exynos" "$tmp/loader" "$tmp/output"
+umask 022
+mkdir -p "$root"/{etc,usr/bin,usr/sbin,usr/lib/openssh,dev,sys,proc,run,tmp,root}
+(cd "$root" && gzip -dc "$candidate/initramfs.cpio.gz" |
+    cpio --quiet -id --no-absolute-filenames bin/busybox 'etc/tablet-root-*')
+cmp <(printf '%s\n' "$T515_ROOT_UUID") "$root/etc/tablet-root-uuid"
+cmp <(printf '%s\n' "$T515_USERDATA_PARTUUID") "$root/etc/tablet-root-partuuid"
+tar -xzf "$candidate/rootfs.tar.gz" -C "$src" ./usr/bin ./usr/sbin ./usr/lib/aarch64-linux-gnu ./usr/lib/openssh
+if [[ ${1:-} == installer ]]; then
+    mkdir -p "$root/boot/rootfs"
+    install -m755 boot/install-emmc-root "$root/boot/"
+    install -m755 boot/rootfs/{unpack,verify,place} "$root/boot/rootfs/"
+    ln -s /proc/self/mounts "$root/etc/mtab"
+fi
+python3 boot/maintenance/tools.py "$src" "$root"
+applets=$(qemu-aarch64-static "$root/bin/busybox" --list)
+for tool in sh umount mount cat sleep dmesg tail mkdir cp rm sed stty ln; do
+    grep -Fxq "$tool" <<<"$applets"
+    test ! -e "$root/bin/$tool" || continue
+    ln -s busybox "$root/bin/$tool"
+done
+install -m755 boot/maintenance/init "$root/init"
+install -m755 boot/maintenance/check-archive boot/probe-emmc boot/rootfs/verify boot/usb/usb "$root/bin/"
+ln -s /usr/bin/bash "$root/bin/bash"
+printf 'root:*:0:0:root:/root:/bin/bash\nsshd:*:101:101:sshd:/run/sshd:/bin/sh\n' >"$root/etc/passwd"
+printf 'root:x:0:\nsshd:x:101:\n' >"$root/etc/group"
+printf 'restrict,command="/bin/check-archive" %s\n' "$(cut -d' ' -f1,2 .local/device/id.pub)" >"$root/etc/authorized_keys"
+for name in reference candidate; do
+    d=$ref
+    if [[ $name == candidate ]]; then d=$candidate; fi
+    printf '%s %s\n' "$(sha256sum "$d/rootfs.tar.gz" | cut -d' ' -f1)" "$(stat -c %s "$d/rootfs.tar.gz")" >"$root/etc/$name"
+done
+for file in init bin/{check-archive,usb,verify}; do
+    qemu-aarch64-static -L "$root" "$root/usr/bin/bash" -n "$root/$file"
+done
+qemu-aarch64-static -L "$root" "$root/usr/sbin/sshd" -V
+ln -s "$ref/Image" "$kernel/Image"
+ln -s "$ref/dtb" "$kernel/dts/exynos/exynos7885-gta3xllte.dtb"
+tar --strip-components=1 -xf .build/inputs/uniloader.tar.gz -C "$tmp/loader"
+(cd "$root" && find . -print0 | LC_ALL=C sort -z |
+    cpio --null -o -H newc --owner=0:0 --reproducible --quiet) |
+    gzip -n -6 >"$tmp/output/initramfs.cpio.gz"
+KERNEL_OUT="$tmp/kernel" UNILOADER_DIR="$tmp/loader" \
+    bash boot/package-image.sh "$tmp/output" boot-maintenance.img >"$tmp/build.log" || { tail -15 "$tmp/build.log"; exit 1; }
+mkdir -m700 "$out"
+mv "$tmp/output"/{boot-maintenance.img,initramfs.cpio.gz,SHA256SUMS} "$out/"
+(cd "$out" && sha256sum -c SHA256SUMS && cat SHA256SUMS)

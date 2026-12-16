@@ -1,0 +1,70 @@
+#!/bin/bash
+# Host only. Test the actual ARM64 USB bridge against a PTY in private namespaces.
+set -euo pipefail
+cd "$(dirname "$0")"/../..
+image=${1:-maintenance}
+[[ $image == installer || $image == maintenance ]]
+if [[ ${2:-} != --inside ]]; then
+    (cd ".build/$image" && sha256sum --quiet -c SHA256SUMS)
+    exec podman unshare unshare -mn bash "$0" "$image" --inside
+fi
+test "$(id -u)" = 0
+mount --make-rprivate /
+ip link set lo up
+r=$(mktemp -d "$PWD/.build/ramtest.XXXXXXXX")
+cleanup() {
+    for f in ttyGS0 null urandom; do
+        if mountpoint -q "$r/dev/$f"; then umount "$r/dev/$f" || exit 1; fi
+    done
+    rm -rf -- "$r"
+}
+trap cleanup EXIT
+gzip -dc ".build/$image/initramfs.cpio.gz" | (cd "$r" && cpio -id --quiet)
+for f in null urandom; do
+    touch "$r/dev/$f"
+    mount --bind "/dev/$f" "$r/dev/$f"
+done
+mkdir -p "$r/run/sshd" "$r/run/t515" "$r/sys/class/udc/simulated"
+cp "$r/etc/authorized_keys" "$r/run/t515/id.pub"
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin LC_ALL=C
+unset NOTIFY_SOCKET
+chroot "$r" /bin/bash -ec 'ssh-keygen -q -t ed25519 -N "" -f /run/host; /bin/sh -n /bin/probe-emmc'
+for pair in reference:releases/ubuntu-26.04.1 candidate:.build/candidate; do
+    SSH_ORIGINAL_COMMAND=${pair%:*} chroot "$r" /bin/check-archive < "${pair#*:}/rootfs.tar.gz"
+done
+if SSH_ORIGINAL_COMMAND=candidate chroot "$r" /bin/check-archive </dev/null; then exit 1; fi
+test -z "$(find "$r/run" -name 'rootfs.*' -print -quit)"
+timeout 50 python3 boot/maintenance/test-bridge.py "$r"
+
+if [[ $image == installer ]]; then
+    cp --reflink=auto .build/candidate/rootfs.tar.gz "$r/run/input"
+    mkdir -p "$r/mnt/ubuntu-lab/usr/lib/systemd"
+    echo original > "$r/mnt/ubuntu-lab/.t515-ready"
+    touch "$r/mnt/ubuntu-lab/usr/lib/systemd/systemd"
+    chmod 755 "$r/mnt/ubuntu-lab/usr/lib/systemd/systemd"
+    truncate -s 64M "$r/run/test.ext4"
+    mkfs.ext4 -q "$r/run/test.ext4"
+    chroot "$r" /bin/bash -eu <<'CHECK'
+for tool in e2fsck blockdev lsblk mountpoint mount umount stat grep blkid dirname uname rmdir install mv chown chmod; do
+    command -v "$tool" >/dev/null
+done
+e2fsck -fn /run/test.ext4
+read -r hash size </etc/candidate
+stage() { bash /boot/rootfs/place /run/input "$hash" /mnt INSTALL-STAGE6; }
+mkdir /mnt/.ubuntu-incoming
+if stage; then exit 1; fi
+rmdir /mnt/.ubuntu-incoming
+ln -s /missing /mnt/ubuntu-stage6
+if stage; then exit 1; fi
+rm /mnt/ubuntu-stage6
+stage
+if stage; then exit 1; fi
+test "$(cat /mnt/ubuntu-lab/.t515-ready)" = original
+test -x /mnt/ubuntu-stage6/usr/local/bin/niri
+test ! -e /mnt/.ubuntu-incoming
+echo 'Staging and collision checks passed'
+CHECK
+    cmp "$r/mnt/ubuntu-stage6/etc/ssh/ssh_host_ed25519_key.pub" .build/candidate/host.pub
+    cmp "$r/mnt/ubuntu-stage6/home/tablet/.ssh/authorized_keys" .local/device/authorized_keys
+    cmp "$r/mnt/ubuntu-stage6/etc/sm-t515-wifi.conf" .local/device/wifi.conf
+fi

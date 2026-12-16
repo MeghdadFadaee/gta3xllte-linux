@@ -8,5 +8,5 @@ Type=simple
 RuntimeDirectory=sshd
 RuntimeDirectoryPreserve=yes
 ExecStart=/bin/bash /run/t515/usb
-Restart=on-failure
+Restart=always
 RestartSec=4

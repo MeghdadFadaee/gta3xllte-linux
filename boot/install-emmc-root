@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"/..
 archive=${1:?absolute path to verified rootfs.tar.gz outside eMMC}
 hash=${2:?approved SHA-256}
-mode=${3:?INSTALL-EMPTY or ERASE-SM-T515-USERDATA}
+mode=${3:?INSTALL-EMPTY, INSTALL-STAGE6 or ERASE-SM-T515-USERDATA}
 disk=/dev/mmcblk0
 partition=${disk}p33
 sys=/sys/class/block/mmcblk0p33
@@ -16,6 +16,7 @@ for id in "$uuid" "$part_uuid"; do
     [[ $id =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
 done
 test -b "$partition"
+test "$(cat /sys/class/block/mmcblk0/size)" = 61071360
 test -f "$archive"
 test "$(uname -m)" = aarch64
 test "$(cat "$sys/start")" = 8488960
@@ -27,19 +28,26 @@ test "$(blockdev --getro "$partition")" = 1
 mounts=$(lsblk -nr -o MOUNTPOINTS "$disk")
 [[ $mounts != *[![:space:]]* ]]
 case "$mode" in
-    INSTALL-EMPTY)
+    INSTALL-EMPTY|INSTALL-STAGE6)
         test "$(blkid -p -s TYPE -o value "$partition")" = ext4
         test "$(blkid -p -s UUID -o value "$partition")" = "$uuid" ;;
     ERASE-SM-T515-USERDATA) ;;
     *) exit 2 ;;
 esac
+if [[ $mode == INSTALL-STAGE6 ]]; then
+    test "$hash" = e186196a00120df9777cbbb31f5b3f0be1b95e971d7843da0b5f5569d911d034
+    test "$(stat -f -c %T "$archive")" = tmpfs
+    e2fsck -fn "$partition"
+fi
 bash boot/rootfs/verify "$archive" "$hash"
 target=$(mktemp -d)
 cleanup() {
-    if mountpoint -q "$target"; then umount "$target" || echo 'Unmount failed' >&2; fi
-    blockdev --setro "$partition" || echo 'Check USERDATA protection' >&2
-    blockdev --setro "$disk" || echo 'Check eMMC protection' >&2
-    rmdir "$target"
+    local rc=$?
+    if mountpoint -q "$target"; then umount "$target" || rc=1; fi
+    blockdev --setro "$partition" || rc=1
+    blockdev --setro "$disk" || rc=1
+    rmdir "$target" || rc=1
+    exit "$rc"
 }
 trap cleanup EXIT
 blockdev --setrw "$disk"
@@ -53,10 +61,9 @@ if [[ $mode == ERASE-SM-T515-USERDATA ]]; then
     mkfs.ext4 -F -b 4096 -E nodiscard -L sm-t515-root -U "$uuid" -m 1 "$partition" 6571003
 fi
 mount -t ext4 -o noatime "$partition" "$target"
-test ! -e "$target/ubuntu-lab" && test ! -L "$target/ubuntu-lab" || exit 1
-bash boot/rootfs/unpack "$archive" "$hash" "$target/.ubuntu-incoming"
-mv -T "$target/.ubuntu-incoming" "$target/ubuntu-lab"
-sync
+bash boot/rootfs/place "$archive" "$hash" "$target" "$mode"
 umount "$target"
+blockdev --setro "$partition"
+blockdev --setro "$disk"
 e2fsck -fn "$partition"
 echo 'USERDATA installed and checked offline'

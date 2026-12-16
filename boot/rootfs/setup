@@ -3,8 +3,22 @@ set -eu
 getent passwd tablet >/dev/null || useradd -m -s /bin/bash -G video,input tablet
 install -d -m700 -o tablet -g tablet /home/tablet/.ssh
 install -o tablet -g tablet -m600 /tmp/authorized_keys /home/tablet/.ssh/authorized_keys
-printf 'tablet ALL=(ALL) NOPASSWD: ALL\n' >/etc/sudoers.d/tablet-lab
-chmod 440 /etc/sudoers.d/tablet-lab
+case ${1:?access profile} in
+    lab)
+        printf 'tablet ALL=(ALL) NOPASSWD: ALL\n' >/etc/sudoers.d/tablet-lab
+        chmod 440 /etc/sudoers.d/tablet-lab
+        ;;
+    console)
+        hash=$(cat /tmp/console.hash)
+        [[ $hash =~ ^\$6\$[./a-zA-Z0-9]{1,16}\$[./a-zA-Z0-9]{86}$ ]] || exit 2
+        printf 'tablet:%s\n' "$hash" | chpasswd -e
+        unset hash
+        unlink /tmp/console.hash
+        if test -f /etc/sudoers.d/tablet-lab; then unlink /etc/sudoers.d/tablet-lab; fi
+        usermod -G sudo tablet
+        ;;
+    *) exit 2 ;;
+esac
 visudo -c
 cat >/etc/ssh/sshd_config.d/00-lab.conf <<'SSH'
 PermitRootLogin no

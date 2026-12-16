@@ -50,16 +50,20 @@ umount /mnt || failed "detach parent"
 mount -o move /ubuntu /mnt || failed "Ubuntu root"
 report '[ OK ] eMMC root mounted'
 mount -t tmpfs -o mode=755,nosuid,nodev tmpfs /mnt/run || failed 'runtime filesystem'
-units=/mnt/run/systemd/system
-wants=$units/multi-user.target.wants
-mkdir -p "$wants" "$units/niri-lab.service.d" || failed 'runtime units'
-cp -R /t515 /mnt/run/ || failed 'diagnostic files'
-cp /t515/usb.service "$units/t515-usb.service" || failed 'USB unit'
-cp /t515/allow-software.conf "$units/niri-lab.service.d/" || failed 'renderer settings'
-ln -s ../t515-usb.service "$wants/t515-usb.service" || failed 'USB enable'
-ln -s /etc/systemd/system/niri-lab.service "$wants/niri-lab.service" || failed 'Niri enable'
-ln -s /dev/null "$units/getty@tty1.service" || failed 'reserve tty1'
-report '[ OK ] Requested Niri and USB diagnostics'
+if [ -f /t515/usb.service ]; then
+    units=/mnt/run/systemd/system
+    wants=$units/multi-user.target.wants
+    mkdir -p "$wants" "$units/niri-lab.service.d" || failed 'runtime units'
+    cp -R /t515 /mnt/run/ || failed 'diagnostic files'
+    cp /t515/usb.service "$units/t515-usb.service" || failed 'USB unit'
+    cp /t515/allow-software.conf "$units/niri-lab.service.d/" || failed 'renderer settings'
+    ln -s ../t515-usb.service "$wants/t515-usb.service" || failed 'USB enable'
+    ln -s /etc/systemd/system/niri-lab.service "$wants/niri-lab.service" || failed 'Niri enable'
+    ln -s /dev/null "$units/getty@tty1.service" || failed 'reserve tty1'
+    report '[ OK ] Requested Niri and USB diagnostics'
+else
+    report '[ OK ] Console profile'
+fi
 for directory in dev proc sys; do
     mount -o move "/$directory" "/mnt/$directory" || failed "$directory move"
 done
