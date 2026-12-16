@@ -29,7 +29,7 @@ cp "$r/etc/authorized_keys" "$r/run/t515/id.pub"
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin LC_ALL=C
 unset NOTIFY_SOCKET
 chroot "$r" /bin/bash -ec 'ssh-keygen -q -t ed25519 -N "" -f /run/host; /bin/sh -n /bin/probe-emmc'
-for pair in reference:releases/ubuntu-26.04.1 candidate:.build/candidate; do
+for pair in reference:releases/ubuntu-26.04.1 candidate:releases/ubuntu-26.04.1-stage6; do
     SSH_ORIGINAL_COMMAND=${pair%:*} chroot "$r" /bin/check-archive < "${pair#*:}/rootfs.tar.gz"
 done
 if SSH_ORIGINAL_COMMAND=candidate chroot "$r" /bin/check-archive </dev/null; then exit 1; fi
@@ -37,7 +37,7 @@ test -z "$(find "$r/run" -name 'rootfs.*' -print -quit)"
 timeout 50 python3 boot/maintenance/test-bridge.py "$r"
 
 if [[ $image == installer ]]; then
-    cp --reflink=auto .build/candidate/rootfs.tar.gz "$r/run/input"
+    cp --reflink=auto releases/ubuntu-26.04.1-stage6/rootfs.tar.gz "$r/run/input"
     mkdir -p "$r/mnt/ubuntu-lab/usr/lib/systemd"
     echo original > "$r/mnt/ubuntu-lab/.t515-ready"
     touch "$r/mnt/ubuntu-lab/usr/lib/systemd/systemd"
@@ -64,7 +64,7 @@ test -x /mnt/ubuntu-stage6/usr/local/bin/niri
 test ! -e /mnt/.ubuntu-incoming
 echo 'Staging and collision checks passed'
 CHECK
-    cmp "$r/mnt/ubuntu-stage6/etc/ssh/ssh_host_ed25519_key.pub" .build/candidate/host.pub
+    cmp "$r/mnt/ubuntu-stage6/etc/ssh/ssh_host_ed25519_key.pub" releases/ubuntu-26.04.1-stage6/host.pub
     cmp "$r/mnt/ubuntu-stage6/home/tablet/.ssh/authorized_keys" .local/device/authorized_keys
     cmp "$r/mnt/ubuntu-stage6/etc/sm-t515-wifi.conf" .local/device/wifi.conf
 fi

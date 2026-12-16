@@ -9,8 +9,8 @@ umask 077
 work=$(mktemp -d "$PWD/.build/restore.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/tree"
-case ${2:-ubuntu-lab} in
-    ubuntu-lab|ubuntu-stage6) name=${2:-ubuntu-lab} ;;
+case ${2:-ubuntu-stage6} in
+    ubuntu-lab|ubuntu-stage6) name=${2:-ubuntu-stage6} ;;
     *) exit 2 ;;
 esac
 root=$work/tree/$name

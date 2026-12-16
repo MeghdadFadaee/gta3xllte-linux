@@ -90,13 +90,13 @@ install -m755 "$work/root/usr/lib/ld-linux-aarch64.so.1" "$root/lib/"
 install -m755 "$work/root/usr/lib/aarch64-linux-gnu/"{libc.so.6,libblkid.so.1} "$root/lib/aarch64-linux-gnu/"
 qemu-aarch64-static -L "$root" "$root/sbin/blkid" --version
 install -m755 boot/init-emmc "$root/init"
-case ${T515_BOOT_ROOT:-ubuntu-lab} in
-    ubuntu-lab) ;;
-    ubuntu-stage6) sed -i 's|/mnt/ubuntu-lab|/mnt/ubuntu-stage6|g' "$root/init" ;;
+case ${T515_BOOT_ROOT:-ubuntu-stage6} in
+    ubuntu-stage6) ;;
+    ubuntu-lab) sed -i 's|/mnt/ubuntu-stage6|/mnt/ubuntu-lab|g' "$root/init" ;;
     *) echo "Invalid T515_BOOT_ROOT" >&2; exit 2 ;;
 esac
-grep -Fq "mount -o bind /mnt/${T515_BOOT_ROOT:-ubuntu-lab} /ubuntu" "$root/init"
-printf 'BOOT root: %s\n' "${T515_BOOT_ROOT:-ubuntu-lab}"
+grep -Fq "mount -o bind /mnt/${T515_BOOT_ROOT:-ubuntu-stage6} /ubuntu" "$root/init"
+printf 'BOOT root: %s\n' "${T515_BOOT_ROOT:-ubuntu-stage6}"
 qemu-aarch64-static "$root/bin/busybox" sh -n "$root/init"
 printf '%s\n' "$root_uuid" >"$root/etc/tablet-root-uuid"
 printf '%s\n' "$part_uuid" >"$root/etc/tablet-root-partuuid"

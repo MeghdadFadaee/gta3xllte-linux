@@ -42,10 +42,10 @@ root_uuid=$(cat /etc/tablet-root-uuid) || failed 'root UUID configuration'
 report '[ OK ] USERDATA identity and partition geometry'
 
 mount -t ext4 -o rw,noatime "$partition" /mnt || failed 'mount root'
-test -f /mnt/ubuntu-lab/.t515-ready || failed "Ubuntu incomplete"
-test -x /mnt/ubuntu-lab/usr/lib/systemd/systemd || failed systemd
+test -f /mnt/ubuntu-stage6/.t515-ready || failed "Ubuntu incomplete"
+test -x /mnt/ubuntu-stage6/usr/lib/systemd/systemd || failed systemd
 mkdir /ubuntu || failed mkdir
-mount -o bind /mnt/ubuntu-lab /ubuntu || failed bind
+mount -o bind /mnt/ubuntu-stage6 /ubuntu || failed bind
 umount /mnt || failed "detach parent"
 mount -o move /ubuntu /mnt || failed "Ubuntu root"
 report '[ OK ] eMMC root mounted'

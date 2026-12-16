@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"/../..
 pins=.local/device
-case ${T515_ROOT_PROFILE:-lab} in
+case ${T515_ROOT_PROFILE:-stage6} in
     lab) ;;
     stage6) pins=releases/ubuntu-26.04.1-stage6 ;;
     *) echo "Invalid T515_ROOT_PROFILE" >&2; exit 2 ;;

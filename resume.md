@@ -32,7 +32,7 @@ sha256sum .local/patches/gta3xllte-wifi-active.patch .recovery/kernel-source.tar
 
 Compare the SCSC digest with the [patch record](patches/README.md). Check the device-specific settings against the trusted record. The original host's network SSH agent, relay credentials, local tool installations and system permissions are separate. Recreate any required relay alias and pin it independently on the new host. Do not copy the hardware identifiers, credentials or firmware to another device.
 
-The original transfer predates Stage 6. Transfer the private `releases/ubuntu-26.04.1-stage6/` and `releases/stage-6-boot/` directories and the separate live backup of the previous root securely. Verify their manifests against trusted copies. Keep the original USB identity and both sets of host pins. The installer refuses an existing destination. Preserve the original private `.build/candidate/` separately if you need to repeat the pinned repack or installer build. For a new full build targeting the current directory set `T515_BOOT_ROOT=ubuntu-stage6`. Verify the resulting BOOT separately.
+The original transfer predates Stage 6. Transfer the private `releases/ubuntu-26.04.1-stage6/` and `releases/stage-6-boot/` directories and the separate live backup of the previous root securely. Verify their manifests against trusted copies. Keep the original USB identity and both sets of host pins. The installer refuses an existing destination. No temporary build outputs are needed for the pinned repacks. The original Samsung ZIP replaces its five extracted TAR files for storage. Verify it against Stage 1 before extracting them again.
 
 ## Host checks
 
@@ -52,7 +52,7 @@ podman unshare chroot .build/restore-check dpkg-query -W | diff -u "$r/packages.
 
 ## Read-only device verification
 
-For the current installation run `export T515_ROOT_PROFILE=stage6` before using any network or USB helper. After an authorized rollback to ubuntu-lab, use `unset T515_ROOT_PROFILE`. This variable only selects host pins. Use the existing agent or key store on the host that connects to the tablet. Set `T515_SSH_RELAY` only when needed. A private DHCP cache in `.local/device/ip.local` takes precedence over `T515_SSH_HOST`. The transfer captures the address at backup time. A stale address can look like a boot failure. With a trusted USB cable and temporary read/write permission on the correct ACM node, run `bash boot/usb/update-ip` to refresh it using the pinned SSH identity. Re-enumeration can expire temporary permissions.
+The current installation uses the default Stage 6 pins. After an authorized rollback to ubuntu-lab, use `export T515_ROOT_PROFILE=lab`. Run `unset T515_ROOT_PROFILE` when returning to Stage 6. This only selects host pins. Use the existing agent or key store on the host that connects to the tablet. Set `T515_SSH_RELAY` only when needed. A private DHCP cache in `.local/device/ip.local` takes precedence over `T515_SSH_HOST`. The transfer captures the address at backup time. A stale address can look like a boot failure. With a trusted USB cable and temporary read/write permission on the correct ACM node, run `bash boot/usb/update-ip` to refresh it using the pinned SSH identity. Re-enumeration can expire temporary permissions.
 
 ```bash
 bash boot/tablet-ssh 'uname -r; findmnt -no SOURCE /; cat /proc/1/comm'

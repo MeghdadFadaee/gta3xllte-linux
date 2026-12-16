@@ -7,8 +7,8 @@ case ${1:-} in
     install-stage6)
         # Separate, explicitly authorized USERDATA operation. Never accept a new host key here.
         test -s .local/device/installer-hosts.local
-        exec <.build/candidate/rootfs.tar.gz ;;
-    candidate) exec <.build/candidate/rootfs.tar.gz ;;
+        exec <releases/ubuntu-26.04.1-stage6/rootfs.tar.gz ;;
+    candidate) exec <releases/ubuntu-26.04.1-stage6/rootfs.tar.gz ;;
     *) exit 2 ;;
 esac
 pin=(-o StrictHostKeyChecking=ask -o UserKnownHostsFile=/dev/null)

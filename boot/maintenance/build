@@ -4,12 +4,12 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")"/../..
 ref=$PWD/releases/ubuntu-26.04.1
-candidate=$PWD/.build/candidate
+candidate=$PWD/releases/ubuntu-26.04.1-stage6
 for d in "$ref" "$candidate"; do (cd "$d" && sha256sum --quiet -c SHA256SUMS); done
 echo "5e9fe9740b54fc9901e75d490269a8e382790229c1d9b156df26daba70921557  $ref/rootfs.tar.gz
 fec6538b42609d10c0932040b706a54d8b9e8a1c5cd3e23f5ed19a481306cab7  $ref/Image
 19f803016fdb853de9be75563a385abb15adb0cc9d11efc9ac203ac1a97b55fc  $ref/dtb
-3c4868fca089a1db7e71e33c59ab591dc45c5ad652f7b78906fa2acb28355f54  $candidate/initramfs.cpio.gz
+2aec744f71148ba7d2afd1f4a572c0d0d276dcf7a88fa2e4e13e4ed23f48bcae  $candidate/initramfs.cpio.gz
 e186196a00120df9777cbbb31f5b3f0be1b95e971d7843da0b5f5569d911d034  $candidate/rootfs.tar.gz
 086fe24b79ad8ba3e1f5eed877386bd98ac5655095854181df1e86be510cf732  .build/inputs/uniloader.tar.gz" | sha256sum -c -
 cmp .local/device/id.pub "$ref/id.pub"

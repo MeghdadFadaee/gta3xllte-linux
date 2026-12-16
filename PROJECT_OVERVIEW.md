@@ -5,7 +5,7 @@
 ## مسیر اجرا
 
 1. بوت‌لودر موجود، BOOT تک‌اسلات p15 را در قالب Android v1 می‌خواند. uniLoader با `gta3xl_defconfig`، Image، DTB و initramfs تعبیه‌شده را تحویل می‌دهد. DTB و DTBO مستقل دستگاه تغییری نمی‌کنند.
-2. [init](boot/init-emmc) هندسه و PARTUUID پارتیشن p33 و نوع و UUID فایل‌سیستم را می‌سنجد. پس از بررسی نشانگر آمادگی و systemd، پوشهٔ ثابت BOOT را ریشه می‌کند و mount والد را جدا می‌کند. پیش‌فرض ساخت کامل `ubuntu-lab` است. برای انتخاب مسیر تصویر clean-boot آزموده در ساخت کامل، `T515_BOOT_ROOT=ubuntu-stage6` را تنظیم کنید. هیچ منوی انتخاب سیستم وجود ندارد.
+2. [init](boot/init-emmc) هندسه و PARTUUID پارتیشن p33 و نوع و UUID فایل‌سیستم را می‌سنجد. پس از بررسی نشانگر آمادگی و systemd، پوشهٔ ثابت BOOT را ریشه می‌کند و mount والد را جدا می‌کند. پیش‌فرض ساخت کامل و آزمون بازیابی `ubuntu-stage6` است. فقط برای ریشهٔ قبلی از `T515_BOOT_ROOT=ubuntu-lab` استفاده کنید. هیچ منوی انتخاب سیستم وجود ندارد.
 3. در نسخهٔ توسعه، init در tmpfs مسیر `/run` درخواست اجرای نشست، تنظیم renderer و عیب‌یابی USB را می‌سازد و tty1 را رزرو می‌کند. سپس با switch_root اجرای PID 1 را به systemd می‌سپارد. گزارش مرحلهٔ درخواست، آماده‌شدن نشست را تضمین نمی‌کند.
 4. udev و logind دستگاه‌ها و seat را فراهم می‌کنند. سرویس [رادیو](boot/systemd/sm-t515-wifi.service) پس از کنترل PMU، ریل مشترک، ACPM و Firmware، رابط wlan0 و wpa_supplicant را راه می‌اندازد. networkd، resolved و timesyncd مستقل عمل می‌کنند. راه‌اندازی منتظر DHCP نمی‌ماند.
 5. [واحد نشست](boot/systemd/niri-lab.service) با کاربر tablet و PAM روی tty1 اجرا می‌شود. نام واحد با BOOT آزموده مشترک است. [تنظیمات Niri](boot/niri/config.kdl) خروجی عمودی ۱۲۰۰×۱۹۲۰، مقیاس ۲، Foot و سه صفحهٔ wvkbd را تعیین می‌کند. ورودی لمسی از FTS1BA90A می‌آید. simpledrm مسیر نمایش و llvmpipe رندر CPU را فراهم می‌کنند.

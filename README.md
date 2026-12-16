@@ -30,7 +30,7 @@ Edit the trusted Bash assignments in `.env.local`. Take the board field from the
 | `wifi.conf` | Valid wpa_supplicant configuration for this device, including the correct regulatory country and control interface |
 | `authorized_keys` | Trusted public key lines for the tablet account over Wi-Fi. Keep the private key in the connecting host's SSH agent or key store |
 | `id`, `id.pub` | Separate USB diagnostic identity. For a new installation generate it once with `ssh-keygen -t ed25519 -f .local/device/id`. Load encrypted identities into the agent before batch use |
-| `host.pub`, `hosts` | Ed25519 host pin and USB known-hosts entry from the release actually deployed. Never adopt another candidate's pins before authenticating the deployment |
+| `host.pub`, `hosts` | Previous ubuntu-lab host pins. The default SSH helpers read the authenticated pins in `releases/ubuntu-26.04.1-stage6/`. |
 
 ### Source inputs
 
@@ -55,7 +55,9 @@ Inside `.build/inputs/` place the following files.
 
 The default `T515_ACCESS_PROFILE=lab` starts the development session and USB diagnostics. The optional `console` profile has only been checked on the host. It omits automatic Niri and USB diagnostics, keeps key-only network SSH and requires a password for sudo. Before a console build, create a private SHA-512 crypt hash once with `(umask 077; set -C; openssl passwd -6 >.local/device/console.hash)`. Keep the same profile through packaging and finish. Use a fresh workspace for each profile. Never mix the BOOT and RootFS of different profiles.
 
-Full builds default to `ubuntu-lab`. Set `T515_BOOT_ROOT=ubuntu-stage6` for packaging against the new directory. This selects a path inside BOOT and leaves the installer and host pins unchanged. The current device uses `ubuntu-stage6` via the pinned Stage 6 `clean-boot` repack. The optional maintenance, installer and repack targets require the original private candidate inputs. They do not flash the device.
+The [Stage 6 release](docs/stage-6.md) is the baseline. Full builds and the host restore test default to `ubuntu-stage6`. SSH helpers use its host pins. For the previous installation, select `T515_BOOT_ROOT=ubuntu-lab` during packaging and `T515_ROOT_PROFILE=lab` for SSH. The historical offline INSTALL-EMPTY and ERASE modes still target ubuntu-lab and require its matching BOOT.
+
+The `clean-boot` and `candidate-boot` repacks reuse the tested Stage 6 initramfs for the current and previous root respectively. The maintenance and installer targets use the same release plus `releases/ubuntu-26.04.1/` for the older recovery kernel and reference archive. None requires a temporary Stage 5 candidate. The existing RAM protocol calls the Stage 6 archive `candidate`.
 
 Start with an unused `.build/work/`. Keep previous candidates separately. The entry point exports local settings, builds in isolation and never flashes the tablet.
 
