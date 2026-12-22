@@ -27,6 +27,10 @@ cp -a "$files/usr/local/." root/usr/local/
 cp -a "$files/etc/modprobe.d/." root/etc/modprobe.d/
 install -m644 "$project"/boot/systemd/*.service root/etc/systemd/system/
 install -m644 "$project"/boot/systemd/10-wlan.network root/etc/systemd/network/
+install -Dm755 "$project/boot/usb/netfix" root/usr/local/bin/netfix
+if [[ -s $device/wlan.link ]]; then
+    install -m644 "$device/wlan.link" root/etc/systemd/network/05-t515-wlan.link
+fi
 install -Dm644 "$project"/boot/niri/config.kdl root/etc/niri/config.kdl
 if [[ ${T515_TOUCH_OVERVIEW:-0} == 1 ]]; then
     install -Dm755 niri/t515-touch-overview root/usr/local/bin/t515-touch-overview

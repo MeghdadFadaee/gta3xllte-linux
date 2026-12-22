@@ -47,6 +47,8 @@ podman unshare bash boot/rootfs/test-restore releases/ubuntu-26.04.1-stage7-touc
 
 ## Read-only device verification
 
+On the tablet, run `netfix` to view Wi-Fi association, IPv4 and service status. Run `netfix fix` to reconnect the saved network and renew DHCP from the local terminal. For an installation that uses a DHCP reservation, transfer the optional private `.local/device/wlan.link` into the new build workspace. The RootFS build installs it as a systemd link configuration.
+
 The Stage 7 root uses `export T515_ROOT_PROFILE=stage7` and the pins in `releases/ubuntu-26.04.1-stage7-touch/`. Transfer this private directory with its manifest. After an authorized rollback to Stage 6, unset the variable to use its default pins. After an authorized rollback to ubuntu-lab, use `export T515_ROOT_PROFILE=lab`. This only selects host pins. Use the existing agent or key store on the host that connects to the tablet. Set `T515_SSH_RELAY` only when needed. A private DHCP cache in `.local/device/ip.local` takes precedence over `T515_SSH_HOST`. The transfer captures the address at backup time. A stale address can look like a boot failure. With a trusted USB cable and temporary read/write permission on the correct ACM node, run `bash boot/usb/update-ip` to refresh it using the pinned SSH identity. Re-enumeration can expire temporary permissions.
 
 The last verified running BOOT is the experimental Host image in `.build/otg-host/`. It uses the same Stage 7 root and SSH pins. Use network SSH for this image. The verified rollback image is in `releases/ubuntu-26.04.1-stage7-touch/`. Charging is disabled in the Host image. Check the roadmap for the remaining USB tests.

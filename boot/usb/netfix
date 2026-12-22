@@ -1,0 +1,42 @@
+#!/bin/sh
+set -eu
+
+iface=wlan0
+service=sm-t515-wifi.service
+
+show_status() {
+    ip -br link show "$iface"
+    ip -4 -br address show "$iface"
+    ip -4 route show default dev "$iface"
+    systemctl show "$service" systemd-networkd.service ssh.service -p Id -p ActiveState
+    sudo -n wpa_cli -i "$iface" status 2>/dev/null |
+        grep -E '^(ssid|wpa_state|ip_address)=' || true
+}
+
+case "${1:-status}" in
+    status)
+        show_status
+        ;;
+    fix)
+        sudo systemctl start "$service" systemd-networkd.service
+        sudo networkctl up "$iface"
+        sudo wpa_cli -i "$iface" reconnect
+        sudo networkctl renew "$iface"
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if sudo -n wpa_cli -i "$iface" status 2>/dev/null |
+                grep -qx 'wpa_state=COMPLETED' &&
+                ip -4 route show default dev "$iface" | grep -q '^default '; then
+                show_status
+                exit 0
+            fi
+            sleep 2
+        done
+        show_status
+        printf '%s\n' 'Wi-Fi association or the IPv4 default route is still missing.' >&2
+        exit 1
+        ;;
+    *)
+        printf '%s\n' 'Usage: netfix [status|fix]' >&2
+        exit 2
+        ;;
+esac
