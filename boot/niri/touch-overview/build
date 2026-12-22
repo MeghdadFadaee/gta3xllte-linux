@@ -1,0 +1,18 @@
+#!/bin/bash
+# Build the optional Wayland client with the same cross toolchain as Niri.
+set -euo pipefail
+project=$(cd "$(dirname "$0")"/../../.. && pwd)
+vendor=${1:?vendor source directory required}
+out=${2:?output path required}
+mkdir -p "$(dirname "$out")"
+tmp=$(mktemp -d "$(dirname "$out")"/touch-overview.XXXXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+layer=$vendor/wayland-protocols-wlr/wlr-protocols/unstable/wlr-layer-shell-unstable-v1.xml
+xdg=$vendor/wayland-protocols/protocols/stable/xdg-shell/xdg-shell.xml
+wayland-scanner client-header "$layer" "$tmp/layer-shell.h"
+wayland-scanner private-code "$layer" "$tmp/layer-shell.c"
+wayland-scanner private-code "$xdg" "$tmp/xdg-shell.c"
+bash "$project/boot/niri/link" -std=c17 -O2 -Wall -Wextra -Werror -Wno-unused-parameter \
+    -I"$tmp" "$project/boot/niri/touch-overview/button.c" \
+    "$tmp/layer-shell.c" "$tmp/xdg-shell.c" -lwayland-client -o "$tmp/t515-touch-overview"
+install -m755 "$tmp/t515-touch-overview" "$out"

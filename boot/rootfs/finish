@@ -16,17 +16,31 @@ case ${T515_ACCESS_PROFILE:-lab} in
     *) exit 2 ;;
 esac
 files=release/bundle/root-files
+# Runtime paths in the bundle must remain traversable by the tablet account.
+blocked=$(find "$files/lib" "$files/usr/local" "$files/etc/modprobe.d" -type d ! -perm -005 -print -quit)
+if [[ -n $blocked ]]; then
+    printf 'Runtime bundle directory is not accessible to users: %s\n' "$blocked" >&2
+    exit 1
+fi
 cp -a "$files/lib/." root/usr/lib/
 cp -a "$files/usr/local/." root/usr/local/
 cp -a "$files/etc/modprobe.d/." root/etc/modprobe.d/
 install -m644 "$project"/boot/systemd/*.service root/etc/systemd/system/
 install -m644 "$project"/boot/systemd/10-wlan.network root/etc/systemd/network/
 install -Dm644 "$project"/boot/niri/config.kdl root/etc/niri/config.kdl
+if [[ ${T515_TOUCH_OVERVIEW:-0} == 1 ]]; then
+    install -Dm755 niri/t515-touch-overview root/usr/local/bin/t515-touch-overview
+    printf '\nspawn-at-startup "/usr/local/bin/t515-touch-overview"\n' >> root/etc/niri/config.kdl
+fi
 install -Dm755 niri/target/aarch64-unknown-linux-gnu/release/niri root/usr/local/bin/niri
 install -m755 "$project"/boot/rootfs/setup root/tmp/setup
 install -m600 "$device/wifi.conf" root/etc/sm-t515-wifi.conf
 install -m600 "$device/authorized_keys" root/tmp/authorized_keys
 unshare -m bash "$project"/boot/rootfs/root.sh '/tmp/setup ${T515_ACCESS_PROFILE:-lab}; niri --version; niri validate -c /etc/niri/config.kdl; getconf GNU_LIBC_VERSION; apt-get clean'
+chroot --userspec=1000:1000 root /bin/bash -ec '
+    test -x /usr/lib && test -x /usr/local/bin
+    /usr/local/bin/niri --version
+'
 unlink root/usr/sbin/policy-rc.d
 unlink root/tmp/setup
 touch root/.t515-ready

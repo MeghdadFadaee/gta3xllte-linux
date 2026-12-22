@@ -10,11 +10,15 @@ work=$(mktemp -d "$PWD/.build/restore.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/tree"
 case ${2:-ubuntu-stage6} in
-    ubuntu-lab|ubuntu-stage6) name=${2:-ubuntu-stage6} ;;
+    ubuntu-lab|ubuntu-stage6|ubuntu-stage7) name=${2:-ubuntu-stage6} ;;
     *) exit 2 ;;
 esac
 root=$work/tree/$name
 bash boot/rootfs/unpack "$release/rootfs.tar.gz" "$hash" "$root"
+chroot --userspec=1000:1000 "$root" /bin/bash -ec '
+    test -x /usr/lib && test -x /usr/local/bin
+    /usr/local/bin/niri --version
+'
 chroot "$root" dpkg-query -W | diff -u "$release/packages.tsv" -
 chroot "$root" /usr/local/bin/niri validate -c /etc/niri/config.kdl
 image=$work/userdata.raw

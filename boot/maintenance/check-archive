@@ -10,8 +10,9 @@ case ${SSH_ORIGINAL_COMMAND:-} in
         echo 'eMMC read-only'
         sha256sum /dev/mmcblk0p15
         exit 0 ;;
-    install-stage6)
+    install-stage6|install-stage7)
         test -x /boot/install-emmc-root || exit 2
+        test "$(cat /etc/install-command)" = "$SSH_ORIGINAL_COMMAND" || exit 2
         read -r hash size </etc/candidate ;;
     reference|candidate) read -r hash size <"/etc/$SSH_ORIGINAL_COMMAND" ;;
     *) exit 2 ;;
@@ -22,10 +23,10 @@ trap 'rm -f "$file"' EXIT
 head -c "$size" >"$file"
 test "$(stat -c %s "$file")" = "$size"
 bash /bin/verify "$file" "$hash"
-if [[ $SSH_ORIGINAL_COMMAND == install-stage6 ]]; then
+if [[ $SSH_ORIGINAL_COMMAND == install-stage[67] ]]; then
     export T515_ROOT_UUID=$(cat /etc/tablet-root-uuid)
     export T515_USERDATA_PARTUUID=$(cat /etc/tablet-root-partuuid)
-    bash /boot/install-emmc-root "$file" "$hash" INSTALL-STAGE6
+    bash /boot/install-emmc-root "$file" "$hash" "${SSH_ORIGINAL_COMMAND^^}"
 else
     echo 'Verified in RAM only'
 fi

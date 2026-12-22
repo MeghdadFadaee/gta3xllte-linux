@@ -10,6 +10,11 @@ case ${4:?} in
         test -f "$target/ubuntu-lab/.t515-ready"
         test -x "$target/ubuntu-lab/usr/lib/systemd/systemd"
         dest=$target/ubuntu-stage6 ;;
+    INSTALL-STAGE7)
+        test -d "$target/ubuntu-stage6" && test ! -L "$target/ubuntu-stage6"
+        test -f "$target/ubuntu-stage6/.t515-ready"
+        test -x "$target/ubuntu-stage6/usr/lib/systemd/systemd"
+        dest=$target/ubuntu-stage7 ;;
     INSTALL-EMPTY|ERASE-SM-T515-USERDATA) dest=$target/ubuntu-lab ;;
     *) exit 2 ;;
 esac

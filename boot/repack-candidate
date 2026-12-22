@@ -1,5 +1,5 @@
 #!/bin/bash
-# Reuse the tested Stage 6 release without replacing its RootFS or host keys.
+# Reuse a tested release without replacing its RootFS or host keys.
 set -euo pipefail
 cd "$(dirname "$0")"/..
 umask 077
@@ -7,40 +7,100 @@ src=$PWD/releases/ubuntu-26.04.1-stage6
 case ${1:-candidate-boot} in
     candidate-boot) out=$PWD/.build/candidate-boot ;;
     clean-boot) out=$PWD/.build/clean-boot ;;
+    stage7-boot) out=$PWD/.build/stage7-boot ;;
+    adc-probe|otg-probe|otg-host|otg-control)
+        src=$PWD/releases/ubuntu-26.04.1-stage7-touch
+        out=$PWD/.build/$1
+        ;;
     *) exit 2 ;;
 esac
 test ! -e "$out"
 (cd "$src" && sha256sum --quiet -c SHA256SUMS)
-echo "d4ffe7f381414e1f82ac8164a724f82278409ec2a3b7212979c70981a2f2ac89  $src/Image
-19f803016fdb853de9be75563a385abb15adb0cc9d11efc9ac203ac1a97b55fc  $src/dtb
-2aec744f71148ba7d2afd1f4a572c0d0d276dcf7a88fa2e4e13e4ed23f48bcae  $src/initramfs.cpio.gz
-086fe24b79ad8ba3e1f5eed877386bd98ac5655095854181df1e86be510cf732  .build/inputs/uniloader.tar.gz" | sha256sum -c -
+loader_archive=.build/inputs/uniloader.tar.gz
+printf '%s  %s\n' 086fe24b79ad8ba3e1f5eed877386bd98ac5655095854181df1e86be510cf732 \
+    "$loader_archive" | sha256sum -c
 tmp=$(mktemp -d "$PWD/.build/repack.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
-kernel=$tmp/kernel/arch/arm64/boot
-mkdir -p "$kernel/dts/exynos" "$tmp/loader" "$tmp/output" "$tmp/root"
-ln -s "$src/Image" "$kernel/Image"
-ln -s "$src/dtb" "$kernel/dts/exynos/exynos7885-gta3xllte.dtb"
-tar --strip-components=1 -xf .build/inputs/uniloader.tar.gz -C "$tmp/loader"
-umask 022
-(cd "$tmp/root" && gzip -dc "$src/initramfs.cpio.gz" | cpio --quiet -id --no-absolute-filenames)
-# Keep the tested init for repacks. Full builds use boot/init-emmc.
-if [[ ${1:-candidate-boot} == candidate-boot ]]; then
-    sed -i 's|/mnt/ubuntu-stage6|/mnt/ubuntu-lab|g' "$tmp/root/init"
-    grep -Fq 'mount -o bind /mnt/ubuntu-lab /ubuntu' "$tmp/root/init"
+mkdir "$tmp/loader" "$tmp/output"
+tar --strip-components=1 -xf "$loader_archive" -C "$tmp/loader"
+
+if [[ ${1:-} =~ ^(adc-probe|otg-probe|otg-host|otg-control)$ ]]; then
+    adc_kernel=$PWD/.build/adc-draft-kernel/kernel-out
+    kernel=$adc_kernel
+    if [[ $1 =~ ^(otg-host|otg-control)$ ]]; then kernel=$PWD/.build/otg-host-kernel/kernel-out; fi
+    baseline_release=$(sed -n '2p' "$src/measurements.txt")
+    test "$(cat "$kernel/include/config/kernel.release")" = "$baseline_release"
+    if [[ $kernel == "$adc_kernel" ]]; then
+        enabled_delta=$(LC_ALL=C comm -3 <(LC_ALL=C sort "$src/kernel.config" | sed -n '/^CONFIG_/p') \
+            <(LC_ALL=C sort "$kernel/.config" | sed -n '/^CONFIG_/p'))
+        test "$enabled_delta" = $'\tCONFIG_EXYNOS_ADC=y\n\tCONFIG_IIO=y'
+    fi
+    cp "$src/initramfs.cpio.gz" "$tmp/output/"
+    if [[ $1 == otg-control ]]; then
+        base=$kernel
+        boot_artifacts=arch/arm64/boot
+        dtb=$boot_artifacts/dts/exynos/exynos7885-gta3xllte.dtb
+        printf '%s  %s\n' \
+            ee1bb3d29876a16807752c1c667f8af0c5367f5c65ff43cfb3c950404bd474d2 "$base/$boot_artifacts/Image" \
+            89437cab501d45f651d1bc6e773460ff81c6bfe37cf4970a75a810b5d0952f58 "$adc_kernel/$dtb" |
+            sha256sum -c
+        kernel=$tmp/kernel
+        mkdir -p "$kernel/$(dirname "$dtb")"
+        ln -s "$base/$boot_artifacts/Image" "$kernel/$boot_artifacts/Image"
+        ln -s "$adc_kernel/$dtb" "$kernel/$dtb"
+    elif [[ $1 == otg-probe ]]; then
+        base=$kernel
+        boot_artifacts=arch/arm64/boot
+        dtb=$boot_artifacts/dts/exynos/exynos7885-gta3xllte.dtb
+        printf '%s  %s\n' \
+            64aafdad76fd21abb76c367035af87fc8040a20507ff312f3384fe144ea50c0b "$base/$boot_artifacts/Image" \
+            89437cab501d45f651d1bc6e773460ff81c6bfe37cf4970a75a810b5d0952f58 "$base/$dtb" |
+            sha256sum -c
+        kernel=$tmp/kernel
+        mkdir -p "$kernel/$(dirname "$dtb")" "$tmp/probe"
+        ln -s "$base/$boot_artifacts/Image" "$kernel/$boot_artifacts/Image"
+        "$base/scripts/dtc/dtc" -@ -I dts -O dtb -o "$tmp/probe.dtbo" boot/usb/otg-probe.dtso
+        "$base/scripts/dtc/fdtoverlay" -i "$base/$dtb" -o "$kernel/$dtb" "$tmp/probe.dtbo"
+        cp boot/usb/otg-probe.c "$tmp/probe/"
+        printf 'obj-m := otg-probe.o\n' >"$tmp/probe/Makefile"
+        PATH="$PWD/.build/host/usr/bin:$PATH" make -C "$base" M="$tmp/probe" ARCH=arm64 LLVM=1 modules
+        install -m 600 "$tmp/probe/otg-probe.ko" "$tmp/output/"
+    fi
+else
+    bash -n boot/usb/usb
+    echo "d4ffe7f381414e1f82ac8164a724f82278409ec2a3b7212979c70981a2f2ac89  $src/Image
+19f803016fdb853de9be75563a385abb15adb0cc9d11efc9ac203ac1a97b55fc  $src/dtb
+2aec744f71148ba7d2afd1f4a572c0d0d276dcf7a88fa2e4e13e4ed23f48bcae  $src/initramfs.cpio.gz" | sha256sum -c -
+    kernel=$tmp/kernel
+    mkdir -p "$kernel/arch/arm64/boot/dts/exynos" "$tmp/root"
+    ln -s "$src/Image" "$kernel/arch/arm64/boot/Image"
+    ln -s "$src/dtb" "$kernel/arch/arm64/boot/dts/exynos/exynos7885-gta3xllte.dtb"
+    umask 022
+    (cd "$tmp/root" && gzip -dc "$src/initramfs.cpio.gz" | cpio --quiet -id --no-absolute-filenames)
+    # Keep the tested init for repacks. Full builds use boot/init-emmc.
+    if [[ ${1:-candidate-boot} == candidate-boot ]]; then
+        sed -i 's|/mnt/ubuntu-stage6|/mnt/ubuntu-lab|g' "$tmp/root/init"
+        grep -Fq 'mount -o bind /mnt/ubuntu-lab /ubuntu' "$tmp/root/init"
+    elif [[ ${1:-} == stage7-boot ]]; then
+        sed -i 's|/mnt/ubuntu-stage6|/mnt/ubuntu-stage7|g' "$tmp/root/init"
+        grep -Fq 'mount -o bind /mnt/ubuntu-stage7 /ubuntu' "$tmp/root/init"
+    fi
+    qemu-aarch64-static "$tmp/root/bin/busybox" sh -n "$tmp/root/init"
+    cmp "$tmp/root/t515/id.pub" .local/device/id.pub
+    cmp "$tmp/root/t515/allow-software.conf" boot/systemd/allow-software.conf
+    cmp "$tmp/root/etc/tablet-root-uuid" <(printf '%s\n' "$T515_ROOT_UUID")
+    cmp "$tmp/root/etc/tablet-root-partuuid" <(printf '%s\n' "$T515_USERDATA_PARTUUID")
+    install -m644 boot/usb/{usb,usb.service} "$tmp/root/t515/"
+    (cd "$tmp/root" && find . -print0 | LC_ALL=C sort -z |
+        cpio --null -o -H newc --owner=0:0 --reproducible --quiet) |
+        gzip -n -6 >"$tmp/output/initramfs.cpio.gz"
 fi
-qemu-aarch64-static "$tmp/root/bin/busybox" sh -n "$tmp/root/init"
-cmp "$tmp/root/t515/id.pub" .local/device/id.pub
-cmp "$tmp/root/t515/allow-software.conf" boot/systemd/allow-software.conf
-cmp "$tmp/root/etc/tablet-root-uuid" <(printf '%s\n' "$T515_ROOT_UUID")
-cmp "$tmp/root/etc/tablet-root-partuuid" <(printf '%s\n' "$T515_USERDATA_PARTUUID")
-bash -n boot/usb/usb
-install -m644 boot/usb/{usb,usb.service} "$tmp/root/t515/"
-(cd "$tmp/root" && find . -print0 | LC_ALL=C sort -z |
-    cpio --null -o -H newc --owner=0:0 --reproducible --quiet) |
-    gzip -n -6 >"$tmp/output/initramfs.cpio.gz"
-KERNEL_OUT="$tmp/kernel" UNILOADER_DIR="$tmp/loader" \
+KERNEL_OUT="$kernel" UNILOADER_DIR="$tmp/loader" \
     bash boot/package-image.sh "$tmp/output" boot-sm-t515-ubuntu.img >"$tmp/build.log" || { tail -15 "$tmp/build.log"; exit 1; }
 mkdir -m700 "$out"
+if [[ ${1:-} == otg-probe ]]; then
+    (cd "$tmp/output" && sha256sum otg-probe.ko >> SHA256SUMS)
+    mv "$tmp/output/otg-probe.ko" "$out/"
+fi
 mv "$tmp/output"/{boot-sm-t515-ubuntu.img,initramfs.cpio.gz,SHA256SUMS} "$out/"
 (cd "$out" && sha256sum -c SHA256SUMS && cat SHA256SUMS)

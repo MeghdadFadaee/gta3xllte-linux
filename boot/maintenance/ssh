@@ -8,14 +8,23 @@ case ${1:-} in
         # Separate, explicitly authorized USERDATA operation. Never accept a new host key here.
         test -s .local/device/installer-hosts.local
         exec <releases/ubuntu-26.04.1-stage6/rootfs.tar.gz ;;
+    install-stage7)
+        test -s .local/device/installer-stage7-hosts.local
+        exec <releases/ubuntu-26.04.1-stage7-touch/rootfs.tar.gz ;;
+    candidate-stage7)
+        test -s .local/device/installer-stage7-hosts.local
+        args_command=candidate
+        exec <releases/ubuntu-26.04.1-stage7-touch/rootfs.tar.gz ;;
     candidate) exec <releases/ubuntu-26.04.1-stage6/rootfs.tar.gz ;;
     *) exit 2 ;;
 esac
 pin=(-o StrictHostKeyChecking=ask -o UserKnownHostsFile=/dev/null)
-if [[ $1 == install-stage6 || -n ${T515_INSTALLER_PINNED:-} ]]; then
+if [[ $1 == install-stage7 || $1 == candidate-stage7 || ${T515_INSTALLER_PINNED:-} == stage7 ]]; then
+    pin=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile=.local/device/installer-stage7-hosts.local)
+elif [[ $1 == install-stage6 || -n ${T515_INSTALLER_PINNED:-} ]]; then
     pin=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile=.local/device/installer-hosts.local)
 fi
 exec ssh -F /dev/null -T -o IdentitiesOnly=yes -i .local/device/id \
     "${pin[@]}" \
     -o HostKeyAlgorithms=ssh-ed25519 -o UpdateHostKeys=no -o ConnectTimeout=32 \
-    -o ProxyCommand='python3 boot/usb/serial.py' root@tablet-ram "$1"
+    -o ProxyCommand='python3 boot/usb/serial.py' root@tablet-ram "${args_command:-$1}"

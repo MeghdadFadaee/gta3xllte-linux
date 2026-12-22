@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+/plugin/;
+
+&{/soc@0/i2c@13840000} {
+	status = "okay";
+};
+
+&{/soc@0/i2c@13890000} {
+	status = "okay";
+};

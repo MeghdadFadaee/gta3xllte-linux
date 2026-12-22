@@ -16,6 +16,10 @@ for id in "$root_uuid" "$part_uuid"; do
 done
 loader_archive=$workspace/inputs/uniloader.tar.gz
 regdb=${REGDB_DIR:-$workspace/inputs}
+if [[ -f $build/.adc-draft ]]; then
+    echo "The ADC draft is for host validation only." >&2
+    exit 2
+fi
 kernel=$build/kernel-out
 modules=$build/modules
 root=$output/initramfs

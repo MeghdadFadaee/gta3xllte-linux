@@ -8,6 +8,7 @@ pins=.local/device
 case ${T515_ROOT_PROFILE:-stage6} in
     lab) ;;
     stage6) pins=releases/ubuntu-26.04.1-stage6 ;;
+    stage7) pins=releases/ubuntu-26.04.1-stage7-touch ;;
     *) echo "Invalid T515_ROOT_PROFILE" >&2; exit 2 ;;
 esac
 pub=$(cut -d' ' -f1,2 "$pins/host.pub")

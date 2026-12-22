@@ -1,0 +1,71 @@
+Guard S2MU005 boost enabling on the ADC thermistor and VMID ready status.
+Port the pinned T510 reference driver to the base power supply API.
+
+--- a/drivers/power/supply/s2mu005_charger.c
++++ b/drivers/power/supply/s2mu005_charger.c
+@@ -9,6 +9,7 @@
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
++#include <linux/property.h>
+ #include <linux/regmap.h>
+ #include <linux/string.h>
+ #include <linux/regulator/driver.h>
+@@ -101,9 +102,16 @@
+ {
+ 	struct s2mu005_charger *chg = rdev_get_drvdata(rdev);
+ 	unsigned int status = 0;
+-	int ret;
+-
+-	mutex_lock(&chg->lock);
++	int adc, ret;
++
++	mutex_lock(&chg->lock);
++	ret = iio_read_channel_raw(chg->thermistor, &adc);
++	if (ret < 0)
++		goto out;
++	if (adc < 0 || (unsigned int)adc <= chg->adc_limits[0] || (unsigned int)adc >= chg->adc_limits[3]) {
++		ret = -ERANGE;
++		goto out;
++	}
+ 	ret = s2mu005_charge_off(chg);
+ 	if (ret)
+ 		goto out;
+@@ -148,10 +156,11 @@
+ 	chg->boost = true;
+ 	ret = regmap_read_poll_timeout(chg->map, SC_STATUS0, status,
+ 				       status & BIT(5), 5000, 100000);
+-	if (ret)
++	if (ret) {
+ 		dev_warn(chg->dev, "OTG boost lacks VMID: status0=%#x, error=%d\n",
+ 			 status, ret);
+-	ret = 0;
++		goto fail;
++	}
+ 	goto out;
+ fail:
+ 	if (s2mu005_boost_off(chg))
+@@ -260,7 +269,7 @@
+ 	int ret, ua = 0, gadget_ua;
+ 
+ 	/* Lazy lookup avoids the Type-C controller/VBUS regulator probe cycle. */
+-	source = power_supply_get_by_phandle(chg->dev->of_node,
++	source = power_supply_get_by_reference(dev_fwnode(chg->dev),
+ 					    "samsung,usb-port");
+ 	if (IS_ERR_OR_NULL(source))
+ 		return 0;
+@@ -550,7 +559,7 @@
+ 	if (ret)
+ 		return ret;
+ 	psy_cfg.drv_data = chg;
+-	psy_cfg.of_node = dev->of_node;
++	psy_cfg.fwnode = dev_fwnode(dev);
+ 	chg->psy = devm_power_supply_register(dev, &s2mu005_psy_desc, &psy_cfg);
+ 	if (IS_ERR(chg->psy))
+ 		return PTR_ERR(chg->psy);
+@@ -667,4 +676,5 @@
+ module_platform_driver(s2mu005_charger_driver);
+ 
+ MODULE_DESCRIPTION("Samsung S2MU005 charger and OTG regulator");
++MODULE_IMPORT_NS("IIO_CONSUMER");
+ MODULE_LICENSE("GPL");

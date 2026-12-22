@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// SM-T515 port wiring from the LTE factory DT and the pinned T510 bindings.
+
+&pinctrl_alive {
+	otg_typec_irq: typec-irq-pins {
+		samsung,pins = "gpa0-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_F>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+	};
+
+	otg_pmic_irq: usb-pmic-irq-pins {
+		samsung,pins = "gpa2-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&i2c_1 {
+	status = "okay";
+
+	pmic@3d {
+		compatible = "samsung,s2mu005";
+		reg = <0x3d>;
+		interrupt-parent = <&gpa2>;
+		interrupts = <2 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&otg_pmic_irq>;
+
+		otg_mux: mux-controller {
+			compatible = "samsung,s2mu005-mux";
+			#mux-control-cells = <0>;
+		};
+
+		charger {
+			compatible = "samsung,s2mu005-charger";
+			io-channels = <&t515_adc 1>;
+			io-channel-names = "battery-temperature";
+			samsung,temperature-adc-limits = <1052 1220 2964 3166>;
+			samsung,otg-only;
+
+			otg_vbus: vbus {
+				regulator-name = "usb-c-vbus";
+				regulator-min-microvolt = <5100000>;
+				regulator-max-microvolt = <5100000>;
+			};
+		};
+	};
+};
+
+&i2c_6 {
+	status = "okay";
+
+	otg_typec: typec@33 {
+		compatible = "samsung,s2mm005";
+		reg = <0x33>;
+		interrupt-parent = <&gpa0>;
+		interrupts = <2 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&otg_typec_irq>;
+		vbus-supply = <&otg_vbus>;
+		mux-controls = <&otg_mux>;
+		mux-control-names = "usb";
+		wakeup-source;
+
+		connector {
+			compatible = "usb-c-connector";
+			label = "USB-C";
+			power-role = "dual";
+			data-role = "dual";
+
+			port {
+				otg_connector: endpoint {
+					remote-endpoint = <&otg_dwc3>;
+				};
+			};
+		};
+	};
+};
+
+&usbdrd_dwc3 {
+	dr_mode = "otg";
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
+
+	port {
+		otg_dwc3: endpoint {
+			remote-endpoint = <&otg_connector>;
+		};
+	};
+};

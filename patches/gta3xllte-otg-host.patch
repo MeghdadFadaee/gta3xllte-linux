@@ -1,0 +1,318 @@
+Integrate the pinned SM-T510 Type-C, PMIC, mux and charger drivers.
+
+--- a/drivers/mfd/Kconfig
++++ b/drivers/mfd/Kconfig
+@@ -2597,5 +2597,14 @@
+ 	  additional drivers must be enabled in order to use the functionality
+ 	  of the device.
+ 
++config MFD_S2MU005
++	tristate "Samsung S2MU005 interface PMIC"
++	depends on I2C && OF
++	select MFD_CORE
++	select REGMAP_I2C
++	select REGMAP_IRQ
++	help
++	  Support the USB interface PMIC in Exynos7885 tablets.
++
+ endmenu
+ endif
+--- a/drivers/mfd/Makefile
++++ b/drivers/mfd/Makefile
+@@ -305,3 +305,4 @@
+ obj-$(CONFIG_MFD_UPBOARD_FPGA)	+= upboard-fpga.o
+ 
+ obj-$(CONFIG_MFD_LOONGSON_SE)	+= loongson-se.o
++obj-$(CONFIG_MFD_S2MU005) += s2mu005.o
+--- a/drivers/mux/Kconfig
++++ b/drivers/mux/Kconfig
+@@ -70,6 +70,12 @@
+ 	  To compile the driver as a module, choose M here: the module will
+ 	  be called mux-mmio.
+ 
++config MUX_S2MU005
++	tristate "Samsung S2MU005 USB data switch"
++	depends on MFD_S2MU005
++	help
++	  Route the USB data pair through the S2MU005 switch.
++
+ endmenu
+ 
+ endif # MULTIPLEXER
+--- a/drivers/mux/Makefile
++++ b/drivers/mux/Makefile
+@@ -14,3 +14,4 @@
+ obj-$(CONFIG_MUX_ADGS1408)	+= mux-adgs1408.o
+ obj-$(CONFIG_MUX_GPIO)		+= mux-gpio.o
+ obj-$(CONFIG_MUX_MMIO)		+= mux-mmio.o
++obj-$(CONFIG_MUX_S2MU005) += s2mu005.o
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -1203,4 +1203,10 @@
+ 
+ 	  Say Y or M here if you have an Apple Silicon based Mac.
+ 
++config CHARGER_S2MU005
++	tristate "Samsung S2MU005 charger and OTG boost"
++	depends on MFD_S2MU005 && IIO && REGULATOR
++	help
++	  Bounded 5 V charging and OTG power for the S2MU005.
++
+ endif # POWER_SUPPLY
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -135,3 +135,4 @@
+ obj-$(CONFIG_FUEL_GAUGE_MM8013)	+= mm8013.o
+ obj-$(CONFIG_MACSMC_POWER)	+= macsmc-power.o
+ obj-$(CONFIG_CHARGER_MAX77759)	+= max77759_charger.o
++obj-$(CONFIG_CHARGER_S2MU005) += s2mu005_charger.o
+--- a/drivers/usb/typec/Kconfig
++++ b/drivers/usb/typec/Kconfig
+@@ -114,4 +114,12 @@
+ 
+ source "drivers/usb/typec/altmodes/Kconfig"
+ 
++config TYPEC_S2MM005
++	tristate "Samsung S2MM005 Type-C controller"
++	depends on I2C && USB_ROLE_SWITCH && OF
++	depends on REGULATOR && POWER_SUPPLY
++	select MULTIPLEXER
++	help
++	  Use resident S2MM005 firmware for Type-C attachment and USB roles.
++
+ endif # TYPEC
+--- a/drivers/usb/typec/Makefile
++++ b/drivers/usb/typec/Makefile
+@@ -12,3 +12,4 @@
+ obj-$(CONFIG_TYPEC_RT1719)	+= rt1719.o
+ obj-$(CONFIG_TYPEC_WUSB3801)	+= wusb3801.o
+ obj-$(CONFIG_TYPEC)		+= mux/
++obj-$(CONFIG_TYPEC_S2MM005) += s2mm005.o
+--- a/drivers/usb/typec/s2mm005.c
++++ b/drivers/usb/typec/s2mm005.c
+@@ -125,16 +125,26 @@
+ 		power_supply_changed(s->psy);
+ }
+ 
++static int s2mm005_set_source(struct s2mm005 *s, bool source)
++{
++	int ret;
++
++	if (s->sourcing == source)
++		return 0;
++
++	ret = source ? regulator_enable(s->vbus) : regulator_disable(s->vbus);
++	if (!ret)
++		s->sourcing = source;
++
++	return ret;
++}
++
+ static int s2mm005_disconnect(struct s2mm005 *s)
+ {
+-	int ret = 0, err;
++	int ret, err;
+ 
+ 	s2mm005_supply(s, 0, 0);
+-	if (s->sourcing) {
+-		ret = regulator_disable(s->vbus);
+-		if (!ret)
+-			s->sourcing = false;
+-	}
++	ret = s2mm005_set_source(s, false);
+ 	if (s->role != USB_ROLE_NONE || s->role_dirty) {
+ 		err = usb_role_switch_set_role(s->role_sw, USB_ROLE_NONE);
+ 		s->role_dirty = !!err;
+@@ -232,16 +242,16 @@
+ 	func = get_unaligned_le32(func_buf);
+ 	lp = get_unaligned_le32(lp_buf);
+ 	state = s2mm005_decode(func, lp);
+-	/* Once started, VBUS stays on for as long as the port is a source. */
+-	supply = state.source && (s->sourcing || s2mm005_vbus_start(func));
+-	/* Supply the partner before acknowledging the source attach event. */
+-	if (supply && !s->sourcing && !(lp & S2MM005_SLEEP_CABLE_DETECT)) {
++	/* Cut VBUS before acknowledging detach, reset or a new sink role. */
++	supply = state.source && !(func & S2MM005_RESET) &&
++		 (s->sourcing || (s2mm005_vbus_start(func) &&
++				  !(lp & S2MM005_SLEEP_CABLE_DETECT)));
++	if (supply && !s->sourcing)
+ 		s2mm005_supply(s, 0, 0);
+-		ret = regulator_enable(s->vbus);
+-		if (ret)
+-			return ret;
+-		s->sourcing = true;
+-	}
++
++	ret = s2mm005_set_source(s, supply);
++	if (ret)
++		return ret;
+ 	ret = s2mm005_command(s, ack, sizeof(ack));
+ 	if (ret)
+ 		return ret;
+@@ -300,12 +310,6 @@
+ 	if (state.source || FIELD_GET(S2MM005_STATE, func) == 52 ||
+ 	    (func & S2MM005_RESET))
+ 		s2mm005_supply(s, 0, 0);
+-	if (s->sourcing && !supply) {
+-		ret = regulator_disable(s->vbus);
+-		if (ret)
+-			return ret;
+-		s->sourcing = false;
+-	}
+ 	if (!s->mux_selected) {
+ 		ret = mux_control_select(s->mux, 1);
+ 		if (ret)
+@@ -319,12 +323,6 @@
+ 			return ret;
+ 		s->role = state.role;
+ 		s->role_dirty = false;
+-	}
+-	if (supply && !s->sourcing) {
+-		ret = regulator_enable(s->vbus);
+-		if (ret)
+-			return ret;
+-		s->sourcing = true;
+ 	}
+ 	if (!state.source &&
+ 	    ((FIELD_GET(S2MM005_STATE, func) >= 17 &&
+@@ -529,7 +527,7 @@
+ 	if (ret)
+ 		return ret;
+ 	psy_cfg.drv_data = s;
+-	psy_cfg.of_node = dev->of_node;
++	psy_cfg.fwnode = dev_fwnode(dev);
+ 	s->psy = devm_power_supply_register(dev, &s2mm005_supply_desc, &psy_cfg);
+ 	if (IS_ERR(s->psy))
+ 		return PTR_ERR(s->psy);
+@@ -561,6 +559,11 @@
+ 	int ret = 0;
+ 
+ 	mutex_lock(&s->lock);
++	/* A detached source must be able to turn off VBUS immediately. */
++	if (s->sourcing) {
++		mutex_unlock(&s->lock);
++		return -EBUSY;
++	}
+ 	s->suspended = true;
+ 	mutex_unlock(&s->lock);
+ 	cancel_delayed_work_sync(&s->work);
+--- a/drivers/power/supply/s2mu005_charger.c
++++ b/drivers/power/supply/s2mu005_charger.c
+@@ -48,6 +48,7 @@
+ 	unsigned int revision;
+ 	unsigned int offset;
+ 	u32 adc_limits[4];
++	bool otg_only;
+ 	bool boost;
+ 	bool charging;
+ 	bool online;
+@@ -332,7 +333,7 @@
+ 	bool changed;
+ 
+ 	mutex_lock(&chg->lock);
+-	if (chg->stopping || chg->suspended)
++	if (chg->stopping || chg->suspended || chg->otg_only)
+ 		goto out;
+ 	if (chg->boost)
+ 		goto requeue;
+@@ -528,6 +529,7 @@
+ 	INIT_DELAYED_WORK(&chg->work, s2mu005_charge_work);
+ 	platform_set_drvdata(pdev, chg);
+ 	chg->health = POWER_SUPPLY_HEALTH_UNKNOWN;
++	chg->otg_only = device_property_read_bool(dev, "samsung,otg-only");
+ 	chg->thermal_block = true;
+ 	chg->thermistor = devm_iio_channel_get(dev, "battery-temperature");
+ 	if (IS_ERR(chg->thermistor))
+@@ -563,32 +565,34 @@
+ 	chg->psy = devm_power_supply_register(dev, &s2mu005_psy_desc, &psy_cfg);
+ 	if (IS_ERR(chg->psy))
+ 		return PTR_ERR(chg->psy);
+-	ret = power_supply_get_battery_info(chg->psy, &battery);
+-	if (ret)
+-		return ret;
+-	if (battery->constant_charge_voltage_max_uv < 3900000 ||
+-	    battery->constant_charge_voltage_max_uv > 4400000 ||
+-	    battery->constant_charge_current_max_ua < 100000 ||
+-	    battery->constant_charge_current_max_ua > 2600000 ||
+-	    battery->charge_term_current_ua < 100000 ||
+-	    battery->charge_term_current_ua > 475000) {
++	if (!chg->otg_only) {
++		ret = power_supply_get_battery_info(chg->psy, &battery);
++		if (ret)
++			return ret;
++		if (battery->constant_charge_voltage_max_uv < 3900000 ||
++		    battery->constant_charge_voltage_max_uv > 4400000 ||
++		    battery->constant_charge_current_max_ua < 100000 ||
++		    battery->constant_charge_current_max_ua > 2600000 ||
++		    battery->charge_term_current_ua < 100000 ||
++		    battery->charge_term_current_ua > 475000) {
++			power_supply_put_battery_info(chg->psy, battery);
++			return -EINVAL;
++		}
++		chg->charge_code = (battery->constant_charge_current_max_ua - 100000) /
++				  50000 + 1;
++		ret = regmap_update_bits(chg->map, SC_CV, 0x7e,
++					 (battery->constant_charge_voltage_max_uv - 3900000) /
++					 10000 << 1);
++		if (!ret)
++			ret = regmap_update_bits(chg->map, SC_CC_COOL, 0x3f,
++						 min(chg->charge_code, 19));
++		if (!ret)
++			ret = regmap_write(chg->map, SC_TOPOFF,
++					   (battery->charge_term_current_ua - 100000) / 25000);
+ 		power_supply_put_battery_info(chg->psy, battery);
+-		return -EINVAL;
+-	}
+-	chg->charge_code = (battery->constant_charge_current_max_ua - 100000) /
+-			  50000 + 1;
+-	ret = regmap_update_bits(chg->map, SC_CV, 0x7e,
+-				 (battery->constant_charge_voltage_max_uv - 3900000) /
+-				 10000 << 1);
+-	if (!ret)
+-		ret = regmap_update_bits(chg->map, SC_CC_COOL, 0x3f,
+-					 min(chg->charge_code, 19));
+-	if (!ret)
+-		ret = regmap_write(chg->map, SC_TOPOFF,
+-				   (battery->charge_term_current_ua - 100000) / 25000);
+-	power_supply_put_battery_info(chg->psy, battery);
+-	if (ret)
+-		return ret;
++		if (ret)
++			return ret;
++	}
+ 	ret = regmap_update_bits(chg->map, 0x20, 0x3f, 0x35);
+ 	if (ret)
+ 		return ret;
+--- a/Documentation/devicetree/bindings/power/supply/samsung,s2mu005-charger.yaml
++++ b/Documentation/devicetree/bindings/power/supply/samsung,s2mu005-charger.yaml
+@@ -22,6 +22,9 @@
+       Type-C controller reporting the available sink power. This is resolved
+       after probe because that controller consumes this charger's VBUS regulator.
+   monitored-battery: true
++  samsung,otg-only:
++    type: boolean
++    description: Keep battery charging disabled while providing the OTG regulator.
+   io-channels:
+     maxItems: 1
+   io-channel-names:
+@@ -42,11 +45,18 @@
+ 
+ required:
+   - compatible
+-  - samsung,usb-port
+-  - monitored-battery
+   - io-channels
+   - io-channel-names
+   - samsung,temperature-adc-limits
+   - vbus
+ 
++if:
++  not:
++    required:
++      - samsung,otg-only
++then:
++  required:
++    - samsung,usb-port
++    - monitored-battery
++
+ additionalProperties: false

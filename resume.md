@@ -1,6 +1,6 @@
 # Resume on a new Linux host
 
-Read [status](PROJECT_STATUS.md), [goals](PROJECT_GOALS.md), [architecture](PROJECT_OVERVIEW.md), [roadmap](docs/roadmap.md) [the integration record](docs/stage-5.md) and [Stage 6](docs/stage-6.md). Review Git status, staged and unstaged diffs, untracked files and the owner-approved revision. A fresh public checkout contains build code, licenses and documentation. Recovery assets travel separately.
+Read [status](PROJECT_STATUS.md), [goals](PROJECT_GOALS.md), [architecture](PROJECT_OVERVIEW.md), [roadmap](docs/roadmap.md) and the [Stage 7 report](docs/stage-7.md). Review Git status, staged and unstaged diffs, untracked files and the owner-approved revision. A fresh public checkout contains build code, licenses and documentation. Recovery assets travel separately.
 
 ## Verify the handoff
 
@@ -42,24 +42,21 @@ Use the [build requirements](README.md#development-setup). Confirm rootless mapp
 podman unshare cat /proc/self/uid_map
 rustc --print target-libdir --target aarch64-unknown-linux-gnu
 qemu-aarch64-static --version
-r="$PWD/releases/ubuntu-26.04.1-stage6"
-(cd "$r" && sha256sum -c SHA256SUMS)
-hash=$(awk '/rootfs.tar.gz$/ {print $1}' "$r/SHA256SUMS")
-podman unshare bash boot/rootfs/unpack "$r/rootfs.tar.gz" "$hash" "$PWD/.build/restore-check"
-podman unshare chroot .build/restore-check /usr/local/bin/niri validate -c /etc/niri/config.kdl
-podman unshare chroot .build/restore-check dpkg-query -W | diff -u "$r/packages.tsv" -
+podman unshare bash boot/rootfs/test-restore releases/ubuntu-26.04.1-stage7-touch ubuntu-stage7
 ```
 
 ## Read-only device verification
 
-The current installation uses the default Stage 6 pins. After an authorized rollback to ubuntu-lab, use `export T515_ROOT_PROFILE=lab`. Run `unset T515_ROOT_PROFILE` when returning to Stage 6. This only selects host pins. Use the existing agent or key store on the host that connects to the tablet. Set `T515_SSH_RELAY` only when needed. A private DHCP cache in `.local/device/ip.local` takes precedence over `T515_SSH_HOST`. The transfer captures the address at backup time. A stale address can look like a boot failure. With a trusted USB cable and temporary read/write permission on the correct ACM node, run `bash boot/usb/update-ip` to refresh it using the pinned SSH identity. Re-enumeration can expire temporary permissions.
+The Stage 7 root uses `export T515_ROOT_PROFILE=stage7` and the pins in `releases/ubuntu-26.04.1-stage7-touch/`. Transfer this private directory with its manifest. After an authorized rollback to Stage 6, unset the variable to use its default pins. After an authorized rollback to ubuntu-lab, use `export T515_ROOT_PROFILE=lab`. This only selects host pins. Use the existing agent or key store on the host that connects to the tablet. Set `T515_SSH_RELAY` only when needed. A private DHCP cache in `.local/device/ip.local` takes precedence over `T515_SSH_HOST`. The transfer captures the address at backup time. A stale address can look like a boot failure. With a trusted USB cable and temporary read/write permission on the correct ACM node, run `bash boot/usb/update-ip` to refresh it using the pinned SSH identity. Re-enumeration can expire temporary permissions.
+
+The last verified running BOOT is the experimental Host image in `.build/otg-host/`. It uses the same Stage 7 root and SSH pins. Use network SSH for this image. The verified rollback image is in `releases/ubuntu-26.04.1-stage7-touch/`. Charging is disabled in the Host image. Check the roadmap for the remaining USB tests.
 
 ```bash
 bash boot/tablet-ssh 'uname -r; findmnt -no SOURCE /; cat /proc/1/comm'
 bash boot/tablet-ssh 'sudo -n sha256sum /dev/mmcblk0p15; sha256sum /usr/local/bin/niri /etc/niri/config.kdl'
 bash boot/tablet-ssh 'systemctl is-active sm-t515-wifi ssh niri-lab t515-usb; systemctl --failed --no-legend'
-bash boot/tablet-ssh 'dpkg-query -W' | diff -u boot/rootfs/baseline.tsv -
+bash boot/tablet-ssh 'dpkg-query -W' | diff -u releases/ubuntu-26.04.1-stage7-touch/packages.tsv -
 bash boot/tablet-ssh < boot/measure
 ```
 
-Compare with [Stage 6](docs/stage-6.md) and [recorded digests](docs/RESEARCH.md#111-source-and-artifact-identifiers). The optional `bash boot/tablet-ssh < boot/benchmark` opens temporary Foot windows and measures IPC visibility. Keep output private. Report missing inputs or differences before planning any writes. Wait for the owner's decision before beginning the next stage.
+Compare with [Stage 7](docs/stage-7.md), the [Stage 6 rollback reference](docs/stage-6.md) and [recorded digests](docs/RESEARCH.md#111-source-and-artifact-identifiers). The optional `bash boot/tablet-ssh < boot/benchmark` opens temporary Foot windows and measures IPC visibility. Keep output private. Report missing inputs or differences before planning any writes. Wait for the owner's decision before beginning the next stage.

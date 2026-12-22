@@ -1,0 +1,213 @@
+Adapt the Exynos7885 ADCv3 support from the T510 reference tree
+Mollomm1/linux-exynos7885 at fc00f9f2fad40220e00073549b8c1ff10a01cdad
+and match the SM-T515 vendor supply handling for raw conversions.
+
+--- a/drivers/iio/adc/exynos_adc.c
++++ b/drivers/iio/adc/exynos_adc.c
+@@ -123,6 +123,7 @@
+ };
+ 
+ struct exynos_adc_data {
++	bool is_v3;
+ 	int num_channels;
+ 	bool needs_sclk;
+ 	bool needs_adc_phy;
+@@ -397,7 +398,36 @@
+ 	.start_conv	= exynos_adc_v2_start_conv,
+ };
+ 
++/* Exynos7885 ADCv3 uses the v2 control registers and data at 0x08. */
++static void exynos_adc_v3_init_hw(struct exynos_adc *info)
++{
++	writel(ADC_V2_CON1_SOFT_RESET, ADC_V2_CON1(info->regs));
++	writel(BIT(1), ADC_V2_CON1(info->regs));
++	writel(ADC_V2_CON2_C_TIME(6), ADC_V2_CON2(info->regs));
++	writel(1, ADC_V2_INT_EN(info->regs));
++}
++
++static void exynos_adc_v3_exit_hw(struct exynos_adc *info)
++{
++	u32 con = readl(ADC_V2_CON2(info->regs));
++
++	writel(con & ~ADC_V2_CON2_C_TIME(7), ADC_V2_CON2(info->regs));
++	writel(0, ADC_V2_INT_EN(info->regs));
++}
++
++static const struct exynos_adc_data exynos7885_adc_data = {
++	.num_channels = 12,
++	.mask = ADC_DATX_MASK,
++	.needs_sclk = true,
++	.is_v3 = true,
++	.init_hw = exynos_adc_v3_init_hw,
++	.exit_hw = exynos_adc_v3_exit_hw,
++	.clear_irq = exynos_adc_v2_clear_irq,
++	.start_conv = exynos_adc_v2_start_conv,
++};
++
+ static const struct of_device_id exynos_adc_match[] = {
++	{ .compatible = "samsung,exynos7885-adc", .data = &exynos7885_adc_data },
+ 	{
+ 		.compatible = "samsung,s3c6410-adc",
+ 		.data = &exynos_adc_s3c64xx_data,
+@@ -443,6 +473,9 @@
+ 	int ret;
+ 
+ 	if (mask == IIO_CHAN_INFO_SCALE) {
++		if (!info->vdd)
++			return -ENODATA;
++
+ 		ret = regulator_get_voltage(info->vdd);
+ 		if (ret < 0)
+ 			return ret;
+@@ -487,7 +520,10 @@
+ 	u32 mask = info->data->mask;
+ 
+ 	/* Read value */
+-	info->value = readl(ADC_V1_DATX(info->regs)) & mask;
++	if (info->data->is_v3)
++		info->value = readl(info->regs + 0x08) & mask;
++	else
++		info->value = readl(ADC_V1_DATX(info->regs)) & mask;
+ 
+ 	/* clear irq */
+ 	if (info->data->clear_irq)
+@@ -538,6 +574,8 @@
+ 	ADC_CHANNEL(7, "adc7"),
+ 	ADC_CHANNEL(8, "adc8"),
+ 	ADC_CHANNEL(9, "adc9"),
++	ADC_CHANNEL(10, "adc10"),
++	ADC_CHANNEL(11, "adc11"),
+ };
+ 
+ static int exynos_adc_probe(struct platform_device *pdev)
+@@ -590,13 +628,17 @@
+ 					     "failed getting sclk clock\n");
+ 	}
+ 
+-	info->vdd = devm_regulator_get(dev, "vdd");
+-	if (IS_ERR(info->vdd))
+-		return dev_err_probe(dev, PTR_ERR(info->vdd), "failed getting regulator");
+-
+-	ret = regulator_enable(info->vdd);
+-	if (ret)
+-		return ret;
++	/* The Exynos7885 vendor DT leaves the ADC supply unmanaged. */
++	if (!info->data->is_v3 || of_property_present(np, "vdd-supply")) {
++		info->vdd = devm_regulator_get(dev, "vdd");
++		if (IS_ERR(info->vdd))
++			return dev_err_probe(dev, PTR_ERR(info->vdd),
++					     "failed getting regulator");
++
++		ret = regulator_enable(info->vdd);
++		if (ret)
++			return ret;
++	}
+ 
+ 	ret = exynos_adc_prepare_clk(info);
+ 	if (ret)
+@@ -649,7 +691,8 @@
+ err_unprepare_clk:
+ 	exynos_adc_unprepare_clk(info);
+ err_disable_reg:
+-	regulator_disable(info->vdd);
++	if (info->vdd)
++		regulator_disable(info->vdd);
+ 	return ret;
+ }
+ 
+@@ -665,7 +708,8 @@
+ 		info->data->exit_hw(info);
+ 	exynos_adc_disable_clk(info);
+ 	exynos_adc_unprepare_clk(info);
+-	regulator_disable(info->vdd);
++	if (info->vdd)
++		regulator_disable(info->vdd);
+ }
+ 
+ static int exynos_adc_suspend(struct device *dev)
+@@ -676,7 +720,8 @@
+ 	if (info->data->exit_hw)
+ 		info->data->exit_hw(info);
+ 	exynos_adc_disable_clk(info);
+-	regulator_disable(info->vdd);
++	if (info->vdd)
++		regulator_disable(info->vdd);
+ 
+ 	return 0;
+ }
+@@ -687,13 +732,18 @@
+ 	struct exynos_adc *info = iio_priv(indio_dev);
+ 	int ret;
+ 
+-	ret = regulator_enable(info->vdd);
+-	if (ret)
++	if (info->vdd) {
++		ret = regulator_enable(info->vdd);
++		if (ret)
++			return ret;
++	}
++
++	ret = exynos_adc_enable_clk(info);
++	if (ret) {
++		if (info->vdd)
++			regulator_disable(info->vdd);
+ 		return ret;
+-
+-	ret = exynos_adc_enable_clk(info);
+-	if (ret)
+-		return ret;
++	}
+ 
+ 	if (info->data->init_hw)
+ 		info->data->init_hw(info);
+--- a/drivers/clk/samsung/clk-exynos7885.c
++++ b/drivers/clk/samsung/clk-exynos7885.c
+@@ -17,7 +17,7 @@
+ 
+ /* NOTE: Must be equal to the last clock ID increased by one */
+ #define CLKS_NR_TOP			(CLK_MOUT_SHARED1_PLL + 1)
+-#define CLKS_NR_CORE			(CLK_GOUT_TREX_P_CORE_PCLK_P_CORE + 1)
++#define CLKS_NR_CORE			(CLK_GOUT_ADC_S1 + 1)
+ #define CLKS_NR_PERI			(CLK_GOUT_WDT1_PCLK + 1)
+ #define CLKS_NR_FSYS			(CLK_FSYS_USB30DRD_REF_CLK + 1)
+ 
+@@ -599,6 +599,8 @@
+ #define CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_CCLK_P_CORE	0x216c
+ #define CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK		0x2170
+ #define CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK_P_CORE	0x2174
++#define CLK_CON_GAT_GOUT_CORE_ADC_S0			0x2178
++#define CLK_CON_GAT_GOUT_CORE_ADC_S1			0x217c
+ 
+ static const unsigned long core_clk_regs[] __initconst = {
+ 	PLL_CON0_MUX_CLKCMU_CORE_BUS_USER,
+@@ -615,6 +617,8 @@
+ 	CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_CCLK_P_CORE,
+ 	CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK,
+ 	CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK_P_CORE,
++	CLK_CON_GAT_GOUT_CORE_ADC_S0,
++	CLK_CON_GAT_GOUT_CORE_ADC_S1,
+ };
+ 
+ /* List of parent clocks for Muxes in CMU_CORE */
+@@ -667,6 +671,10 @@
+ 	GATE(CLK_GOUT_TREX_P_CORE_PCLK_P_CORE, "gout_trex_p_core_pclk_p_core",
+ 	     "dout_core_busp", CLK_CON_GAT_GOUT_CORE_TREX_P_CORE_PCLK_P_CORE, 21,
+ 	     CLK_IS_CRITICAL, 0),
++	GATE(CLK_GOUT_ADC_S0, "gout_adc_s0", "dout_core_busp",
++	     CLK_CON_GAT_GOUT_CORE_ADC_S0, 21, 0, 0),
++	GATE(CLK_GOUT_ADC_S1, "gout_adc_s1", "dout_core_busp",
++	     CLK_CON_GAT_GOUT_CORE_ADC_S1, 21, 0, 0),
+ };
+ 
+ static const struct samsung_cmu_info core_cmu_info __initconst = {
+--- a/include/dt-bindings/clock/exynos7885.h
++++ b/include/dt-bindings/clock/exynos7885.h
+@@ -87,6 +87,8 @@
+ #define CLK_GOUT_TREX_P_CORE_CCLK_P_CORE	12
+ #define CLK_GOUT_TREX_P_CORE_PCLK		13
+ #define CLK_GOUT_TREX_P_CORE_PCLK_P_CORE	14
++#define CLK_GOUT_ADC_S0			15
++#define CLK_GOUT_ADC_S1			16
+ 
+ /* CMU_PERI */
+ #define CLK_MOUT_PERI_BUS_USER		1

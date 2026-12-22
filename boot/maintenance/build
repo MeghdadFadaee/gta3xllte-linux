@@ -15,7 +15,12 @@ e186196a00120df9777cbbb31f5b3f0be1b95e971d7843da0b5f5569d911d034  $candidate/roo
 cmp .local/device/id.pub "$ref/id.pub"
 case ${1:-maintenance} in
     maintenance) out=$PWD/.build/maintenance ;;
-    installer) out=$PWD/.build/installer ;;
+    installer) out=$PWD/.build/installer; install_command=install-stage6 ;;
+    installer-stage7)
+        out=$PWD/.build/stage-7/installer-repaired
+        install_command=install-stage7
+        candidate_archive=$PWD/releases/ubuntu-26.04.1-stage7-touch/rootfs.tar.gz
+        echo "61ac6119f545e6d318b22fcfb2abd6d1f7c456356d55b7d798ae9480f1a19449  $candidate_archive" | sha256sum -c - ;;
     *) exit 2 ;;
 esac
 test ! -e "$out"
@@ -32,7 +37,8 @@ mkdir -p "$root"/{etc,usr/bin,usr/sbin,usr/lib/openssh,dev,sys,proc,run,tmp,root
 cmp <(printf '%s\n' "$T515_ROOT_UUID") "$root/etc/tablet-root-uuid"
 cmp <(printf '%s\n' "$T515_USERDATA_PARTUUID") "$root/etc/tablet-root-partuuid"
 tar -xzf "$candidate/rootfs.tar.gz" -C "$src" ./usr/bin ./usr/sbin ./usr/lib/aarch64-linux-gnu ./usr/lib/openssh
-if [[ ${1:-} == installer ]]; then
+if [[ -n ${install_command:-} ]]; then
+    printf '%s\n' "$install_command" >"$root/etc/install-command"
     mkdir -p "$root/boot/rootfs"
     install -m755 boot/install-emmc-root "$root/boot/"
     install -m755 boot/rootfs/{unpack,verify,place} "$root/boot/rootfs/"
@@ -52,9 +58,9 @@ printf 'root:*:0:0:root:/root:/bin/bash\nsshd:*:101:101:sshd:/run/sshd:/bin/sh\n
 printf 'root:x:0:\nsshd:x:101:\n' >"$root/etc/group"
 printf 'restrict,command="/bin/check-archive" %s\n' "$(cut -d' ' -f1,2 .local/device/id.pub)" >"$root/etc/authorized_keys"
 for name in reference candidate; do
-    d=$ref
-    if [[ $name == candidate ]]; then d=$candidate; fi
-    printf '%s %s\n' "$(sha256sum "$d/rootfs.tar.gz" | cut -d' ' -f1)" "$(stat -c %s "$d/rootfs.tar.gz")" >"$root/etc/$name"
+    archive=$ref/rootfs.tar.gz
+    if [[ $name == candidate ]]; then archive=${candidate_archive:-$candidate/rootfs.tar.gz}; fi
+    printf '%s %s\n' "$(sha256sum "$archive" | cut -d' ' -f1)" "$(stat -c %s "$archive")" >"$root/etc/$name"
 done
 for file in init bin/{check-archive,usb,verify}; do
     qemu-aarch64-static -L "$root" "$root/usr/bin/bash" -n "$root/$file"

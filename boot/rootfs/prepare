@@ -2,6 +2,12 @@
 # Called from the project root. Keep cross headers and the static init tools outside the target.
 set -euo pipefail
 cd "$(dirname "$0")"/../..
+editor_packages=
+case ${T515_MOUSEPAD:-0} in
+    0) ;;
+    1) editor_packages=mousepad ;;
+    *) echo "Invalid T515_MOUSEPAD. Use 0 or 1." >&2; exit 2 ;;
+esac
 bash boot/verify-inputs
 src=$PWD/boot
 cd .build/work
@@ -13,7 +19,7 @@ podman unshare unshare -m bash "$src/rootfs/root.sh" "
     cd /tmp/devpkgs
     apt-get download busybox-static $headers
     cd /
-    apt-get -y --no-install-recommends install $runtime
+    apt-get -y --no-install-recommends install $runtime $editor_packages
     dpkg --configure -a
     apt-get check
 "

@@ -55,9 +55,23 @@ Inside `.build/inputs/` place the following files.
 
 The default `T515_ACCESS_PROFILE=lab` starts the development session and USB diagnostics. The optional `console` profile has only been checked on the host. It omits automatic Niri and USB diagnostics, keeps key-only network SSH and requires a password for sudo. Before a console build, create a private SHA-512 crypt hash once with `(umask 077; set -C; openssl passwd -6 >.local/device/console.hash)`. Keep the same profile through packaging and finish. Use a fresh workspace for each profile. Never mix the BOOT and RootFS of different profiles.
 
+Set `T515_TOUCH_OVERVIEW=1` for the optional Niri overview button. Use the same value for the `niri` and `finish` steps. This requires `wayland-scanner` on the build host and uses the Wayland libraries already in the target. In a Niri session, tap the blue button at the top right to toggle the overview. The setting defaults to 0.
+
+Set `T515_MOUSEPAD=1` before `bash boot/build all` or `bash boot/build prepare` to include Mousepad. Launch it by entering `mousepad` in Foot. Use a fresh build workspace when switching the option off, since prepare does not remove packages from an existing root. The option defaults to 0.
+
 The [Stage 6 release](docs/stage-6.md) is the baseline. Full builds and the host restore test default to `ubuntu-stage6`. SSH helpers use its host pins. For the previous installation, select `T515_BOOT_ROOT=ubuntu-lab` during packaging and `T515_ROOT_PROFILE=lab` for SSH. The historical offline INSTALL-EMPTY and ERASE modes still target ubuntu-lab and require its matching BOOT.
 
 The `clean-boot` and `candidate-boot` repacks reuse the tested Stage 6 initramfs for the current and previous root respectively. The maintenance and installer targets use the same release plus `releases/ubuntu-26.04.1/` for the older recovery kernel and reference archive. None requires a temporary Stage 5 candidate. The existing RAM protocol calls the Stage 6 archive `candidate`.
+
+The Stage 7 validation targets `installer-stage7` and `stage7-boot` are tied to the archived candidate described in the [Stage 7 report](docs/stage-7.md). The installer only accepts that archive and places it beside the Stage 6 root. The matching BOOT selects `ubuntu-stage7`. Keep the Stage 6 BOOT available for rollback. Neither build target writes to the tablet.
+
+`bash boot/build adc-draft` compiles the Exynos7885 ADC and clock objects and the board DTB in `.build/adc-draft-kernel/`. Use `bash boot/build adc-probe --resume` to build the full ADC test kernel and package it with the verified Stage 7 initramfs in `.build/adc-probe/`. This test enables raw ADC reads and keeps USB in peripheral mode. The normal release packager rejects the ADC build.
+
+`bash boot/build otg-probe` reuses the tested ADC kernel and enables the two I²C buses for the USB-C controller and interface PMIC. It outputs a BOOT image and a separate one-shot inspection module in `.build/otg-probe/`. The module is loaded from RAM during a hardware test. USB stays in peripheral mode.
+
+`bash boot/build otg-host` builds the experimental dual-role kernel and packages its BOOT image in `.build/otg-host/`. Use `--resume` after source preparation to resume the kernel build. The candidate supports boost for OTG and keeps battery charging disabled.
+
+`bash boot/build otg-control` pairs the recorded Host kernel with the tested Peripheral DTB to isolate the Device Tree changes during boot diagnosis.
 
 Start with an unused `.build/work/`. Keep previous candidates separately. The entry point exports local settings, builds in isolation and never flashes the tablet.
 

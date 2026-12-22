@@ -3,9 +3,17 @@
 set -euo pipefail
 cd "$(dirname "$0")"/../..
 image=${1:-maintenance}
-[[ $image == installer || $image == maintenance ]]
+case $image in
+    maintenance) ;;
+    installer) mode=INSTALL-STAGE6; command=install-stage6; archive=releases/ubuntu-26.04.1-stage6; previous=ubuntu-lab; target=ubuntu-stage6 ;;
+    installer-stage7) mode=INSTALL-STAGE7; command=install-stage7; archive=releases/ubuntu-26.04.1-stage7-touch; previous=ubuntu-stage6; target=ubuntu-stage7 ;;
+    *) exit 2 ;;
+esac
+archive=${archive:-releases/ubuntu-26.04.1-stage6}
+image_dir=.build/$image
+if [[ $image == installer-stage7 ]]; then image_dir=.build/stage-7/installer-repaired; fi
 if [[ ${2:-} != --inside ]]; then
-    (cd ".build/$image" && sha256sum --quiet -c SHA256SUMS)
+    (cd "$image_dir" && sha256sum --quiet -c SHA256SUMS)
     exec podman unshare unshare -mn bash "$0" "$image" --inside
 fi
 test "$(id -u)" = 0
@@ -19,7 +27,7 @@ cleanup() {
     rm -rf -- "$r"
 }
 trap cleanup EXIT
-gzip -dc ".build/$image/initramfs.cpio.gz" | (cd "$r" && cpio -id --quiet)
+gzip -dc "$image_dir/initramfs.cpio.gz" | (cd "$r" && cpio -id --quiet)
 for f in null urandom; do
     touch "$r/dev/$f"
     mount --bind "/dev/$f" "$r/dev/$f"
@@ -29,42 +37,54 @@ cp "$r/etc/authorized_keys" "$r/run/t515/id.pub"
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin LC_ALL=C
 unset NOTIFY_SOCKET
 chroot "$r" /bin/bash -ec 'ssh-keygen -q -t ed25519 -N "" -f /run/host; /bin/sh -n /bin/probe-emmc'
-for pair in reference:releases/ubuntu-26.04.1 candidate:releases/ubuntu-26.04.1-stage6; do
+for pair in reference:releases/ubuntu-26.04.1 "candidate:$archive"; do
     SSH_ORIGINAL_COMMAND=${pair%:*} chroot "$r" /bin/check-archive < "${pair#*:}/rootfs.tar.gz"
 done
 if SSH_ORIGINAL_COMMAND=candidate chroot "$r" /bin/check-archive </dev/null; then exit 1; fi
 test -z "$(find "$r/run" -name 'rootfs.*' -print -quit)"
 timeout 50 python3 boot/maintenance/test-bridge.py "$r"
 
-if [[ $image == installer ]]; then
-    cp --reflink=auto releases/ubuntu-26.04.1-stage6/rootfs.tar.gz "$r/run/input"
-    mkdir -p "$r/mnt/ubuntu-lab/usr/lib/systemd"
-    echo original > "$r/mnt/ubuntu-lab/.t515-ready"
-    touch "$r/mnt/ubuntu-lab/usr/lib/systemd/systemd"
-    chmod 755 "$r/mnt/ubuntu-lab/usr/lib/systemd/systemd"
+if [[ -n ${mode:-} ]]; then
+    cp --reflink=auto "$archive/rootfs.tar.gz" "$r/run/input"
+    mkdir -p "$r/mnt/$previous/usr/lib/systemd"
+    echo original > "$r/mnt/$previous/.t515-ready"
+    touch "$r/mnt/$previous/usr/lib/systemd/systemd"
+    chmod 755 "$r/mnt/$previous/usr/lib/systemd/systemd"
     truncate -s 64M "$r/run/test.ext4"
     mkfs.ext4 -q "$r/run/test.ext4"
-    chroot "$r" /bin/bash -eu <<'CHECK'
+    if [[ $command == install-stage7 ]]; then
+        rc=0
+        SSH_ORIGINAL_COMMAND=install-stage6 chroot "$r" /bin/check-archive </dev/null || rc=$?
+        test "$rc" = 2
+    fi
+    chroot "$r" /bin/bash -eu -s -- "$mode" "$previous" "$target" <<'CHECK'
 for tool in e2fsck blockdev lsblk mountpoint mount umount stat grep blkid dirname uname rmdir install mv chown chmod; do
     command -v "$tool" >/dev/null
 done
 e2fsck -fn /run/test.ext4
 read -r hash size </etc/candidate
-stage() { bash /boot/rootfs/place /run/input "$hash" /mnt INSTALL-STAGE6; }
+mode=$1
+previous=$2
+dest=$3
+stage() { bash /boot/rootfs/place /run/input "$hash" /mnt "$mode"; }
 mkdir /mnt/.ubuntu-incoming
 if stage; then exit 1; fi
 rmdir /mnt/.ubuntu-incoming
-ln -s /missing /mnt/ubuntu-stage6
+ln -s /missing /mnt/$dest
 if stage; then exit 1; fi
-rm /mnt/ubuntu-stage6
+rm /mnt/$dest
 stage
 if stage; then exit 1; fi
-test "$(cat /mnt/ubuntu-lab/.t515-ready)" = original
-test -x /mnt/ubuntu-stage6/usr/local/bin/niri
+test "$(cat /mnt/$previous/.t515-ready)" = original
+test -x "/mnt/$dest/usr/local/bin/niri"
+if [[ $mode == INSTALL-STAGE7 ]]; then
+    test -x "/mnt/$dest/usr/local/bin/t515-touch-overview"
+    grep -Fq 'spawn-at-startup "/usr/local/bin/t515-touch-overview"' "/mnt/$dest/etc/niri/config.kdl"
+fi
 test ! -e /mnt/.ubuntu-incoming
 echo 'Staging and collision checks passed'
 CHECK
-    cmp "$r/mnt/ubuntu-stage6/etc/ssh/ssh_host_ed25519_key.pub" releases/ubuntu-26.04.1-stage6/host.pub
-    cmp "$r/mnt/ubuntu-stage6/home/tablet/.ssh/authorized_keys" .local/device/authorized_keys
-    cmp "$r/mnt/ubuntu-stage6/etc/sm-t515-wifi.conf" .local/device/wifi.conf
+    cmp "$r/mnt/$target/etc/ssh/ssh_host_ed25519_key.pub" "$archive/host.pub"
+    cmp "$r/mnt/$target/home/tablet/.ssh/authorized_keys" .local/device/authorized_keys
+    cmp "$r/mnt/$target/etc/sm-t515-wifi.conf" .local/device/wifi.conf
 fi

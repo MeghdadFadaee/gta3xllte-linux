@@ -6,8 +6,27 @@ umask 022
 set -a
 source .env.local
 set +a
-if [[ ${1:-all} =~ ^(maintenance|installer)$ ]]; then exec bash boot/maintenance/build "$1"; fi
-if [[ ${1:-all} =~ ^(candidate-boot|clean-boot)$ ]]; then exec bash boot/repack-candidate "$1"; fi
+export T515_TOUCH_OVERVIEW=${T515_TOUCH_OVERVIEW:-0}
+case $T515_TOUCH_OVERVIEW in
+    0|1) ;;
+    *) echo "Invalid T515_TOUCH_OVERVIEW. Use 0 or 1." >&2; exit 2 ;;
+esac
+if [[ ${1:-all} =~ ^(maintenance|installer|installer-stage7)$ ]]; then exec bash boot/maintenance/build "$1"; fi
+if [[ ${1:-all} =~ ^(candidate-boot|clean-boot|stage7-boot|otg-probe|otg-control)$ ]]; then exec bash boot/repack-candidate "$1"; fi
+if [[ ${1:-} == adc-draft ]]; then
+    shift
+    T515_ADC_DRAFT=1 exec bash boot/build-kernel.sh "$PWD/.build/adc-draft-kernel" "$@"
+fi
+if [[ ${1:-} == adc-probe ]]; then
+    shift
+    T515_ADC_DRAFT=1 T515_ADC_PROBE=1 bash boot/build-kernel.sh "$PWD/.build/adc-draft-kernel" "$@"
+    exec bash boot/repack-candidate adc-probe
+fi
+if [[ ${1:-} == otg-host ]]; then
+    shift
+    T515_ADC_DRAFT=1 T515_OTG_HOST=1 bash boot/build-kernel.sh "$PWD/.build/otg-host-kernel" "$@"
+    exec bash boot/repack-candidate otg-host
+fi
 work=$PWD/.build/work
 mkdir -p "$work"
 chmod 700 "$work"
@@ -35,5 +54,5 @@ case ${1:-all} in
         for step in kernel prepare niri package finish; do
             bash boot/build "$step"
         done ;;
-    *) echo 'Usage: bash boot/build [kernel|prepare|niri|package|finish|maintenance|installer|candidate-boot|clean-boot|all]' >&2; exit 2 ;;
+    *) echo 'Usage: bash boot/build [kernel|prepare|niri|package|finish|maintenance|installer|installer-stage7|candidate-boot|clean-boot|stage7-boot|adc-draft|adc-probe|otg-probe|otg-host|otg-control|all]' >&2; exit 2 ;;
 esac

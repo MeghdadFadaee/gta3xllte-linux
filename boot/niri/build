@@ -20,5 +20,8 @@ export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$CC_aarch64_unknown_linux_
 export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_DEBUG=0
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 export NIRI_BUILD_COMMIT=8ed0da44-t515-lab
+if [[ ${T515_TOUCH_OVERVIEW:-0} == 1 ]]; then
+    bash "$project/boot/niri/touch-overview/build" "$PWD/vendor" "$PWD/niri/t515-touch-overview"
+fi
 cd niri
 cargo build --offline --locked --release --no-default-features --target aarch64-unknown-linux-gnu -j "${NIRI_JOBS:-2}"

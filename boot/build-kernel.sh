@@ -19,8 +19,30 @@ ref=$output/reference
 out=$output/kernel-out
 mod=$output/modules
 
+adc_draft=${T515_ADC_DRAFT:-0}
+otg_host=${T515_OTG_HOST:-0}
+case $adc_draft in
+    0|1) ;;
+    *) echo "Invalid T515_ADC_DRAFT. Use 0 or 1." >&2; exit 2 ;;
+esac
+case $otg_host in
+    0) ;;
+    1) test "$adc_draft" = 1 ;;
+    *) echo "Invalid T515_OTG_HOST. Use 0 or 1." >&2; exit 2 ;;
+esac
+
 if [[ ${2:-} = --resume ]]; then
     test -f "$output/.wifi-sources-ready"
+    if [[ -f $output/.adc-draft ]]; then
+        test "$adc_draft" = 1
+    else
+        test "$adc_draft" = 0
+    fi
+    if [[ -f $output/.otg-host ]]; then
+        test "$otg_host" = 1
+    else
+        test "$otg_host" = 0
+    fi
 else
     test "$#" -eq 1
     test ! -e "$output"
@@ -46,6 +68,28 @@ else
     for p in gta3xllte-usb-restart gta3xllte-touchscreen gta3xllte-fts-driver-build; do
         patch --fuzz=0 -s -d "$src" -p1 < "$project/patches/$p.patch"
     done
+    if [[ $adc_draft == 1 ]]; then
+        patch --fuzz=0 -s -d "$src" -p1 < "$project/patches/gta3xllte-adc-draft.patch"
+        cp "$project/boot/adc-draft.dtsi" "$src/arch/arm64/boot/dts/exynos/"
+        printf '\n#include "adc-draft.dtsi"\n' >> "$src/arch/arm64/boot/dts/exynos/exynos7885-gta3xllte.dts"
+        touch "$output/.adc-draft"
+    fi
+    if [[ $otg_host == 1 ]]; then
+        for driver in drivers/mfd/s2mu005.c drivers/mux/s2mu005.c \
+            drivers/power/supply/s2mu005_charger.c drivers/usb/typec/s2mm005.{c,h}; do
+            install -m 644 "$ref/$driver" "$src/$driver"
+        done
+        for binding in usb/samsung,s2mm005.yaml mfd/samsung,s2mu005.yaml \
+            mux/samsung,s2mu005-mux.yaml power/supply/samsung,s2mu005-charger.yaml; do
+            install -D -m 644 "$ref/Documentation/devicetree/bindings/$binding" \
+                "$src/Documentation/devicetree/bindings/$binding"
+        done
+        patch --fuzz=0 -s -d "$src" -p1 < "$project/patches/gta3xllte-otg-vbus-guard.patch"
+        patch --fuzz=0 -s -d "$src" -p1 < "$project/patches/gta3xllte-otg-host.patch"
+        cp "$project/boot/usb/otg-host.dtsi" "$src/arch/arm64/boot/dts/exynos/"
+        printf '\n#include "otg-host.dtsi"\n' >> "$src/arch/arm64/boot/dts/exynos/exynos7885-gta3xllte.dts"
+        touch "$output/.otg-host"
+    fi
     cp "$ref/drivers/input/touchscreen/fts1ba90a.c" "$src/drivers/input/touchscreen/"
     cp "$project/boot/wifi-active.dtsi" "$src/arch/arm64/boot/dts/exynos/"
     printf '\n#include "wifi-active.dtsi"\n' >> "$src/arch/arm64/boot/dts/exynos/exynos7885-gta3xllte.dts"
@@ -82,12 +126,21 @@ export KBUILD_BUILD_HOST=${KBUILD_BUILD_HOST:-sm-t515}
 export PATH="$workspace/host/usr/bin:$PATH"
 config="$project/boot"
 # Reapply seed options after their dependencies become selectable (UNIX, TMPFS, GPIO and CMDLINE).
+fragments=("$config/minimal.config" "$config/kernel.config")
+if [[ $adc_draft == 1 ]]; then fragments+=("$config/adc-draft.config"); fi
+if [[ $otg_host == 1 ]]; then fragments+=("$config/usb/otg-host.config"); fi
 KCONFIG_ALLCONFIG="$config/minimal.config" make -C "$src" O="$out" allnoconfig
-"$src/scripts/kconfig/merge_config.sh" -m -O "$out" "$out/.config" "$config/minimal.config" "$config/kernel.config"
+"$src/scripts/kconfig/merge_config.sh" -m -O "$out" "$out/.config" "${fragments[@]}"
 make -C "$src" O="$out" olddefconfig
-for fragment in minimal kernel; do
-    if grep -Fxvf "$out/.config" "$config/$fragment.config"; then echo "Unmet kernel options" >&2; exit 1; fi
+for fragment in "${fragments[@]}"; do
+    if grep -Fxvf "$out/.config" "$fragment"; then echo "Unmet kernel options" >&2; exit 1; fi
 done
+if [[ $adc_draft == 1 && $otg_host == 0 && ${T515_ADC_PROBE:-0} != 1 ]]; then
+    make -C "$src" O="$out" -j "${JOBS:-4}" exynos/exynos7885-gta3xllte.dtb \
+        drivers/iio/adc/exynos_adc.o drivers/clk/samsung/clk-exynos7885.o
+    exit 0
+fi
+
 make -C "$src" O="$out" -j "${JOBS:-4}" Image exynos/exynos7885-gta3xllte.dtb modules
 make -C "$out" M="$mod" -j "${JOBS:-4}" \
     CONFIG_SCSC_CORE=m CONFIG_SCSC_CORE_CM=m CONFIG_SCSC_WLAN=m CONFIG_EXYNOS_ACPM_PROTOCOL=m \

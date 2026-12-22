@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"/..
 archive=${1:?absolute path to verified rootfs.tar.gz outside eMMC}
 hash=${2:?approved SHA-256}
-mode=${3:?INSTALL-EMPTY, INSTALL-STAGE6 or ERASE-SM-T515-USERDATA}
+mode=${3:?INSTALL-EMPTY, INSTALL-STAGE6, INSTALL-STAGE7 or ERASE-SM-T515-USERDATA}
 disk=/dev/mmcblk0
 partition=${disk}p33
 sys=/sys/class/block/mmcblk0p33
@@ -28,14 +28,17 @@ test "$(blockdev --getro "$partition")" = 1
 mounts=$(lsblk -nr -o MOUNTPOINTS "$disk")
 [[ $mounts != *[![:space:]]* ]]
 case "$mode" in
-    INSTALL-EMPTY|INSTALL-STAGE6)
+    INSTALL-EMPTY|INSTALL-STAGE6|INSTALL-STAGE7)
         test "$(blkid -p -s TYPE -o value "$partition")" = ext4
         test "$(blkid -p -s UUID -o value "$partition")" = "$uuid" ;;
     ERASE-SM-T515-USERDATA) ;;
     *) exit 2 ;;
 esac
-if [[ $mode == INSTALL-STAGE6 ]]; then
-    test "$hash" = e186196a00120df9777cbbb31f5b3f0be1b95e971d7843da0b5f5569d911d034
+case $mode in
+    INSTALL-STAGE6) test "$hash" = e186196a00120df9777cbbb31f5b3f0be1b95e971d7843da0b5f5569d911d034 ;;
+    INSTALL-STAGE7) test "$hash" = 61ac6119f545e6d318b22fcfb2abd6d1f7c456356d55b7d798ae9480f1a19449 ;;
+esac
+if [[ $mode == INSTALL-STAGE[67] ]]; then
     test "$(stat -f -c %T "$archive")" = tmpfs
     e2fsck -fn "$partition"
 fi
